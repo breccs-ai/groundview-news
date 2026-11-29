@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { getReaderAuthClient } from '@/lib/reader-auth-client';
+import { GOOGLE_RETURN_KEY, getReaderAuthClient } from '@/lib/reader-auth-client';
 
 type State = { kind: 'working' } | { kind: 'done'; message: string } | { kind: 'error'; message: string };
 
@@ -16,10 +16,22 @@ export default function AuthCallbackPage() {
     (async () => {
       const params = new URLSearchParams(window.location.search);
       const code = params.get('code');
-      const rawReturn = params.get('return') || '/';
+      let rawReturn = '/';
+      try {
+        rawReturn = window.sessionStorage.getItem(GOOGLE_RETURN_KEY) || '/';
+        window.sessionStorage.removeItem(GOOGLE_RETURN_KEY);
+      } catch {
+        /* ignore */
+      }
+      const providerError = params.get('error_description') || params.get('error');
       const returnTo = rawReturn.startsWith('/') && !rawReturn.startsWith('//') ? rawReturn : '/';
       const client = getReaderAuthClient();
       try {
+        if (providerError) {
+          console.error('[google sign-up] the sign-in was refused:', providerError);
+          if (!cancelled) setState({ kind: 'error', message: 'Google did not complete the sign-in (' + providerError.slice(0, 120) + '). Please try again, or use the email form.' });
+          return;
+        }
         if (!code) throw new Error('missing code');
         const { data, error } = await client.auth.exchangeCodeForSession(code);
         if (error || !data.session) throw new Error(error?.message || 'no session');
@@ -39,7 +51,8 @@ export default function AuthCallbackPage() {
           setState({ kind: 'error', message: body.error || 'Something went wrong. Please try again, or use the email form.' });
         }
         window.setTimeout(() => { window.location.replace(returnTo); }, res.ok ? 3000 : 6000);
-      } catch {
+      } catch (e) {
+        console.error('[google sign-up] failed:', e);
         if (!cancelled) setState({ kind: 'error', message: 'Google sign-in did not complete. Please try again, or use the email form.' });
       } finally {
         // The sign-in was only a way to prove the address: never leave a reader session behind.

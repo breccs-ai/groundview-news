@@ -23,5 +23,8 @@ export function getReaderAuthClient(): SupabaseClient {
   return client;
 }
 
+/** sessionStorage key holding the page the reader pressed the Google button on. */
+export const GOOGLE_RETURN_KEY = 'gvn-google-return';
+
 export const GOOGLE_CONSENT_NOTICE =
   'By continuing with Google you agree to receive the Ground View News weekly newsletter. You can unsubscribe at any time.';

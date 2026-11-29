@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { GOOGLE_SIGNIN_ENABLED } from '@/lib/feature-flags';
-import { GOOGLE_CONSENT_NOTICE, getReaderAuthClient } from '@/lib/reader-auth-client';
+import { GOOGLE_CONSENT_NOTICE, GOOGLE_RETURN_KEY, getReaderAuthClient } from '@/lib/reader-auth-client';
 
 type Props = { tone?: 'light' | 'dark' };
 
@@ -16,10 +16,16 @@ export default function GoogleSignInButton({ tone = 'light' }: Props) {
   async function start() {
     setBusy(true);
     setError('');
-    const returnTo = window.location.pathname + window.location.hash;
+    // Remember where the reader was. The return address itself must be EXACTLY the one on Supabase's
+    // approved list (no query string), or Supabase sends the reader to the homepage instead.
+    try {
+      window.sessionStorage.setItem(GOOGLE_RETURN_KEY, window.location.pathname + window.location.hash);
+    } catch {
+      /* private mode: the reader simply lands on the homepage afterwards */
+    }
     const { error: err } = await getReaderAuthClient().auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback?return=${encodeURIComponent(returnTo)}` },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
     if (err) {
       setError('Could not start Google sign-in. Please use the email form instead.');

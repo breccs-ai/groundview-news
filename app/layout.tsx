@@ -5,6 +5,7 @@ import CookieConsent from '@/components/CookieConsent';
 import { SubscriptionProvider } from '@/components/SubscriptionProvider';
 import { ActiveCategoriesProvider } from '@/components/ActiveCategoriesProvider';
 import { getActiveCategorySlugs } from '@/lib/active-categories';
+import GoogleReturnCatcher from '@/components/GoogleReturnCatcher';
 import { DEFAULT_SHARE_IMAGE } from '@/lib/share-image';
 
 // Pages rebuild at least every five minutes so a section appears in the menus soon after its
@@ -43,6 +44,7 @@ export default async function RootLayout({
       <body>
         <ActiveCategoriesProvider slugs={activeCategorySlugs}>
           <SubscriptionProvider>
+            <GoogleReturnCatcher />
             {children}
             <CookieConsent />
           </SubscriptionProvider>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { sendEmail } from '@/lib/email';
 import { NEWSLETTER_FROM, newsletterWelcomeEmail, unsubscribeHeaders } from '@/lib/newsletter-emails';
+import { checkGoogleSignIn, isThrowawayGoogleAccount } from '@/lib/google-signin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,9 +14,8 @@ export const dynamic = 'force-dynamic';
  * are subscribing is the consent, and we record it (source, time, wording).
  *
  * Google sign-in is used only to prove the address. Once the subscription is recorded, the
- * temporary sign-in record is deleted (unless that person already has a writer or advertiser
- * profile), so readers never accumulate accounts and nothing here can collide with writer or
- * advertiser registration.
+ * temporary sign-in record is deleted if (and only if) this sign-in created it just now, so readers
+ * never accumulate accounts. An existing account that Google was linked to is never deleted.
  */
 const CONSENT_TEXT =
   'google_button_v1: By continuing with Google you agree to receive the Ground View News weekly newsletter. You can unsubscribe at any time.';
@@ -34,18 +34,14 @@ export async function POST(req: NextRequest) {
   const user = data?.user;
   if (userErr || !user) return NextResponse.json({ error: 'Your sign-in expired. Please try again.' }, { status: 401 });
 
-  // Only a Google sign-in with a verified address may subscribe this way.
-  const provider = String((user.app_metadata as { provider?: unknown } | undefined)?.provider || '');
-  const meta = (user.user_metadata || {}) as Record<string, unknown>;
-  const verified = meta.email_verified === true || Boolean(user.email_confirmed_at);
-  const email = String(user.email || '').trim().toLowerCase();
-  if (provider !== 'google' || !verified || !email) {
+  // Only a Google sign-in with an address Google says is verified may subscribe this way. This also
+  // covers someone who already had an account (for example a writer) and signed in with Google.
+  const check = checkGoogleSignIn(user);
+  if (!check.ok) {
+    console.error('[newsletter/social] refused a sign-in:', check.reason);
     return NextResponse.json({ error: 'This sign-in cannot be used to subscribe.' }, { status: 403 });
   }
-
-  const fullName = String(meta.full_name || meta.name || '').trim();
-  const firstName = String(meta.given_name || fullName.split(' ')[0] || '').trim().slice(0, 100);
-  const lastName = String(meta.family_name || fullName.split(' ').slice(1).join(' ') || '').trim().slice(0, 100);
+  const { email, firstName, lastName } = check;
 
   let result: 'subscribed' | 'already_subscribed' | 'cannot_subscribe' = 'subscribed';
   try {
@@ -97,7 +93,8 @@ export async function POST(req: NextRequest) {
   // Tidy up: the Google sign-in was only a way to prove the address.
   try {
     const { data: profile } = await supabase.from('profiles').select('id').eq('id', user.id).maybeSingle();
-    if (!profile) await supabase.auth.admin.deleteUser(user.id);
+    // Only an account this very sign-in created is removed. A real account that Google was linked to is never touched.
+    if (isThrowawayGoogleAccount(user, Boolean(profile))) await supabase.auth.admin.deleteUser(user.id);
   } catch (e) {
     console.error('[newsletter/social] could not remove the temporary sign-in record:', e);
   }

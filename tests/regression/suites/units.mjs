@@ -375,6 +375,43 @@ export default async function run() {
     for (const f of ['app/api/cron/calculate-revenue/route.ts', 'app/api/journalist/remuneration/route.ts', 'app/api/admin/journalists/route.ts']) assert(/adRevenueForMonth/.test(read(f)), f + ' does not use the payments ledger');
   });
 
+  await test('google sign-up: the return address has no query string (it must match Supabase\'s approved list exactly) and a stray code is forwarded', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
+    const btn = fs.readFileSync(path.join(root, 'components', 'GoogleSignInButton.tsx'), 'utf8');
+    const m = btn.match(/redirectTo:\s*`([^`]*)`/);
+    assert(m && !/[?#]/.test(m[1]) && /\/auth\/callback$/.test(m[1]), 'redirectTo must end exactly at /auth/callback, got ' + (m && m[1]));
+    assert(/GoogleReturnCatcher/.test(fs.readFileSync(path.join(root, 'app', 'layout.tsx'), 'utf8')), 'the layout does not include the safety net');
+    assert(/error_description/.test(fs.readFileSync(path.join(root, 'app', 'auth', 'callback', 'page.tsx'), 'utf8')), 'the return page does not show provider errors');
+  });
+
+  const gsi = load('@/lib/google-signin');
+  await test('google sign-up: a brand new Google account, and an existing email account that Google was linked to, are both accepted; an email-only or unverified sign-in is not', () => {
+    const now = new Date().toISOString();
+    const fresh = { id: 'u1', email: 'new@gmail.com', created_at: now, email_confirmed_at: now, app_metadata: { provider: 'google', providers: ['google'] }, user_metadata: { email_verified: true, full_name: 'Ada Lovelace' }, identities: [{ provider: 'google', identity_data: { email: 'new@gmail.com', email_verified: true, given_name: 'Ada', family_name: 'Lovelace' } }] };
+    const a = gsi.checkGoogleSignIn(fresh);
+    assert(a.ok && a.email === 'new@gmail.com' && a.firstName === 'Ada' && a.lastName === 'Lovelace', JSON.stringify(a));
+    // The case that failed in production: a writer registered with email and password, then used Google with the same address.
+    const linked = { id: 'u2', email: 'Writer@Gmail.com', created_at: '2026-08-11T10:00:00Z', email_confirmed_at: '2026-08-11T10:00:00Z', app_metadata: { provider: 'email', providers: ['email', 'google'] }, user_metadata: {}, identities: [{ provider: 'email', identity_data: { email: 'writer@gmail.com' } }, { provider: 'google', identity_data: { email: 'writer@gmail.com', email_verified: true, name: 'Wendy Writer' } }] };
+    const b = gsi.checkGoogleSignIn(linked);
+    assert(b.ok && b.email === 'writer@gmail.com' && b.firstName === 'Wendy' && b.lastName === 'Writer', 'a linked account must be accepted: ' + JSON.stringify(b));
+    const emailOnly = { id: 'u3', email: 'x@y.co', email_confirmed_at: now, app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: { email_verified: true }, identities: [{ provider: 'email', identity_data: { email: 'x@y.co', email_verified: true } }] };
+    assert(!gsi.checkGoogleSignIn(emailOnly).ok, 'an email and password account must not be accepted through the Google route');
+    const unverified = { ...linked, identities: [{ provider: 'google', identity_data: { email: 'writer@gmail.com', email_verified: false } }] };
+    assert(!gsi.checkGoogleSignIn(unverified).ok, 'an address Google has not verified must be refused');
+    assert(!gsi.checkGoogleSignIn({ id: 'u4', app_metadata: {}, identities: [] }).ok, 'an empty user must be refused');
+  });
+  await test('google sign-up: only an account this sign-in just created is ever deleted; real, linked or older accounts never are', () => {
+    const nowMs = Date.parse('2026-11-29T15:30:00Z');
+    const born = (minutesAgo, provider = 'google') => ({ app_metadata: { provider }, created_at: new Date(nowMs - minutesAgo * 60000).toISOString() });
+    assert(gsi.isThrowawayGoogleAccount(born(2), false, nowMs) === true, 'a 2 minute old Google-born account with no profile is a throwaway');
+    assert(gsi.isThrowawayGoogleAccount(born(2), true, nowMs) === false, 'an account with a writer or advertiser profile is never deleted');
+    assert(gsi.isThrowawayGoogleAccount(born(2, 'email'), false, nowMs) === false, 'an account that started as email and password is never deleted, even without a profile');
+    assert(gsi.isThrowawayGoogleAccount(born(60 * 24 * 30), false, nowMs) === false, 'an old account is never deleted');
+    assert(gsi.isThrowawayGoogleAccount({ app_metadata: { provider: 'google' } }, false, nowMs) === false, 'an account with an unknown age is never deleted');
+  });
+
   // ---- Editorial routing
   const ed = load('@/lib/editorial-category');
   await test('editorial routing: sensitive categories need a human, others do not', () => {
