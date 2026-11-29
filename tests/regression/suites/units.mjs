@@ -236,6 +236,14 @@ export default async function run() {
     assert(!actTok.verifyArticleUnpublishToken(id, ''), 'empty token verified');
   });
 
+  const pubMail = load('@/lib/article-published-email');
+  await test('"New Article Published" notice links to the article itself, never to the bare /articles/ page', () => {
+    const m = pubMail.articlePublishedOpsEmail({ title: 'Who Owns <Zimfest>?', category: 'africa-diaspora', author: 'The Editor', slug: 'who-owns-zimfest' });
+    assert(/href="https:\/\/groundviewnews\.com\/articles\/who-owns-zimfest"/.test(m.html), m.html);
+    assert(!/\/articles\/"/.test(m.html) && !/&lt;Zimfest/.test(m.subject) && /&lt;Zimfest&gt;/.test(m.html), 'link or escaping wrong: ' + m.html);
+    assert(m.subject === 'New Article Published: Who Owns <Zimfest>?', m.subject);
+  });
+
   // ---- Editorial routing
   const ed = load('@/lib/editorial-category');
   await test('editorial routing: sensitive categories need a human, others do not', () => {

@@ -10,6 +10,7 @@ import { escapeHtml } from '@/lib/email-branding';
 import { diffArticle, type ArticleSnapshot } from '@/lib/article-diff';
 import { storedBodyToEditorMarkdown } from '@/lib/article-markdown';
 import { resubmissionNotificationHtml } from '@/lib/article-feedback';
+import { articlePublishedOpsEmail } from '@/lib/article-published-email';
 
 const REVIEW_STATUSES = ['pending', 'pending_editorial'];
 
@@ -290,13 +291,13 @@ export async function POST(req: NextRequest) {
 
         if (payload.status === 'published') {
           await triggerRevalidate(req, row.slug);
-          await notifyOps(
-            `New Article Published: ${String(bodyPayload.title || '')}`,
-            `<p><strong>Title:</strong> ${escapeHtml(String(bodyPayload.title || ''))}</p>
-<p><strong>Category:</strong> ${escapeHtml(String(bodyPayload.category || 'N/A'))}</p>
-<p><strong>Author:</strong> ${escapeHtml(String(bodyPayload.author_name || 'N/A'))}</p>
-<p><strong>Link:</strong> <a href="https://groundviewnews.com/articles/${escapeHtml(row.slug)}">https://groundviewnews.com/articles/${escapeHtml(row.slug)}</a></p>`
-          );
+          const notice = articlePublishedOpsEmail({
+            title: String(bodyPayload.title || ''),
+            category: String(bodyPayload.category || 'N/A'),
+            author: String(bodyPayload.author_name || 'N/A'),
+            slug: String(row.slug || ''),
+          });
+          await notifyOps(notice.subject, notice.html);
           await evaluateFoundingLeadEditorEligibility(
             supabase,
             typeof payload.author_id === 'string' ? payload.author_id : null,
@@ -489,14 +490,27 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (p.status === 'published') {
-      await triggerRevalidate(req, slug);
-      await notifyOps(
-        `New Article Published: ${String(p.title || '')}`,
-        `<p><strong>Title:</strong> ${escapeHtml(String(p.title || ''))}</p>
-<p><strong>Category:</strong> ${escapeHtml(String(p.category || 'N/A'))}</p>
-<p><strong>Author:</strong> ${escapeHtml(String(p.author_name || 'N/A'))}</p>
-<p><strong>Link:</strong> <a href="https://groundviewnews.com/articles/${escapeHtml(String(slug || ''))}">https://groundviewnews.com/articles/${escapeHtml(String(slug || ''))}</a></p>`
-      );
+      // The dashboard publishes with only { id, status }, so the request has no slug, title,
+      // category or author. Read them from the saved article so the notice and the link are right.
+      const { data: saved } = await supabase
+        .from('articles')
+        .select('slug, title, category, author_name')
+        .eq('id', id)
+        .maybeSingle();
+      const savedRow = (saved || {}) as { slug?: string; title?: string; category?: string; author_name?: string };
+      const publishedSlug = slug || String(savedRow.slug || '');
+      await triggerRevalidate(req, publishedSlug || undefined);
+      if (publishedSlug) {
+        const notice = articlePublishedOpsEmail({
+          title: String(p.title || savedRow.title || ''),
+          category: String(p.category || savedRow.category || 'N/A'),
+          author: String(p.author_name || savedRow.author_name || 'N/A'),
+          slug: publishedSlug,
+        });
+        await notifyOps(notice.subject, notice.html);
+      } else {
+        console.error('[articles PATCH] published article has no slug, notice not sent:', id);
+      }
       await evaluateFoundingLeadEditorEligibility(supabase, publishedAuthorId);
     } else if (REVIEW_STATUSES.includes(String(p.status)) && !openRound) {
       await notifyOps(
