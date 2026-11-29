@@ -76,7 +76,15 @@ export default async function run() {
   await test('articles that are not published are not reachable on the live site', async () => {
     const hidden = articles.filter((a) => a.status !== 'published');
     const leaked = [];
-    for (const a of hidden) { const r = await fetch(`${BASE}/articles/${a.slug}`); if (r.status !== 404) leaked.push(`${a.slug.slice(0, 40)} (${a.status}) -> ${r.status}`); }
+    for (const a of hidden) {
+      // Do not follow redirects: an unpublished duplicate may deliberately redirect to the copy we kept.
+      const r = await fetch(`${BASE}/articles/${a.slug}`, { redirect: 'manual' });
+      if (r.status >= 300 && r.status < 400) {
+        const target = (r.headers.get('location') || '').split('/articles/')[1] || '';
+        if (published.some((p) => p.slug === target)) continue; // redirects to a published article: fine
+      }
+      if (r.status !== 404) leaked.push(`${a.slug.slice(0, 40)} (${a.status}) -> ${r.status}`);
+    }
     assert(leaked.length === 0, leaked.join(' | '));
     return hidden.length + ' unpublished articles checked';
   });
