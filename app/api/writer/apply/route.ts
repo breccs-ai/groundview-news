@@ -10,6 +10,7 @@ import { enforceWriterApplicationRateLimit } from '@/lib/writer-application-rate
 import { assignAndNotifyJournalistApplication, notifyOwnerOfApplication } from '@/lib/journalist-approval-workflow';
 import { notifyOps } from '@/lib/ops-notifications';
 import { escapeHtml } from '@/lib/email-branding';
+import { checkGoogleSignIn } from '@/lib/google-signin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,9 +49,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  const supabase = getServiceSupabase();
+  if (!supabase) {
+    return NextResponse.json({ error: 'Server misconfigured.' }, { status: 500 });
+  }
+
+  // A signed-in applicant (for example with Google) proves who they are with their sign-in token; their address
+  // and account come from it, never from the form, and no password is needed.
+  const authHeader = req.headers.get('authorization') || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  let authedUser: { id: string; email: string } | null = null;
+  if (token) {
+    const { data: tokenData, error: tokenErr } = await supabase.auth.getUser(token);
+    const u = tokenData?.user;
+    if (tokenErr || !u) {
+      return NextResponse.json({ error: 'Your sign-in expired. Please sign in again.' }, { status: 401 });
+    }
+    const google = checkGoogleSignIn(u);
+    const verifiedEmail = google.ok ? google.email : String(u.email || '').trim().toLowerCase();
+    if (!verifiedEmail || (!google.ok && !u.email_confirmed_at)) {
+      return NextResponse.json({ error: 'Please confirm your email address before applying.' }, { status: 403 });
+    }
+    authedUser = { id: u.id, email: verifiedEmail };
+  }
+
   const full_name = String(body.full_name || '').trim();
   const pen_name = String(body.pen_name || '').trim();
-  const email = String(body.email || '').trim().toLowerCase();
+  const email = authedUser ? authedUser.email : String(body.email || '').trim().toLowerCase();
   const password = String(body.password || '');
   const phone = String(body.phone || '').trim();
   const country = String(body.country || '').trim();
@@ -66,7 +91,7 @@ export async function POST(req: NextRequest) {
   if (!full_name || !pen_name || !email || !phone || !country || !bio || categories.length === 0) {
     return NextResponse.json({ error: 'Please complete all required fields.' }, { status: 400 });
   }
-  if (password.length < 8) {
+  if (!authedUser && password.length < 8) {
     return NextResponse.json(
       { error: 'Password must be at least 8 characters.' },
       { status: 400 }
@@ -81,22 +106,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: contentValidation.error }, { status: 400 });
   }
 
-  const supabase = getServiceSupabase();
-  if (!supabase) {
-    return NextResponse.json({ error: 'Server misconfigured.' }, { status: 500 });
-  }
-
   const rateLimitResponse = await enforceWriterApplicationRateLimit(req, supabase);
   if (rateLimitResponse) return rateLimitResponse;
 
-  // Check whether this email already has an auth user.
+  // Check whether this email already has a profile.
   const { data: existingProfile } = await supabase
     .from('profiles')
     .select('id, roles, subscription_status')
     .eq('email', email)
     .maybeSingle();
 
-  let userId: string | undefined = (existingProfile as { id?: string } | null)?.id;
+  // An existing profile may only be changed by its owner. Without a sign-in, anyone could previously overwrite
+  // another person's profile just by typing their email address.
+  if (existingProfile && (!authedUser || (existingProfile as { id: string }).id !== authedUser.id)) {
+    return NextResponse.json(
+      {
+        error: authedUser
+          ? 'This email is linked to another sign-in. Please sign in with that account.'
+          : 'An account with this email already exists. Please sign in (or continue with Google) and apply again.',
+      },
+      { status: 409 },
+    );
+  }
+
+  let userId: string | undefined = authedUser ? authedUser.id : (existingProfile as { id?: string } | null)?.id;
   let awaitingApproval = true;
 
   if (!userId) {

@@ -1,10 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { COUNTRIES } from '@/lib/countries';
+import WriterGoogleButton from '@/components/WriterGoogleButton';
+import { useWriterSession } from '@/lib/hooks/useWriterSession';
 
 const NAVY = '#0f1f3d';
 
@@ -73,6 +75,14 @@ export default function WriterApplyPage() {
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
 
+  const { session, loading: sessionLoading, signOut } = useWriterSession();
+
+  // Someone already signed in (for example with Google): use their address and name, and skip the password.
+  useEffect(() => {
+    if (!session) return;
+    setForm((prev) => ({ ...prev, email: session.email, full_name: prev.full_name || session.name }));
+  }, [session]);
+
   const bioCount = form.bio.length;
 
   const sortedCountries = useMemo(
@@ -106,7 +116,7 @@ export default function WriterApplyPage() {
     e.preventDefault();
     setErrorMsg('');
 
-    if (form.password.length < 8) {
+    if (!session && form.password.length < 8) {
       setErrorMsg('Password must be at least 8 characters so you can log in once approved.');
       setStatus('error');
       return;
@@ -134,12 +144,15 @@ export default function WriterApplyPage() {
 
     const res = await fetch('/api/writer/apply', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
+      },
       body: JSON.stringify({
         full_name: form.full_name.trim(),
         pen_name: form.pen_name.trim(),
         email: form.email.trim(),
-        password: form.password,
+        password: session ? undefined : form.password,
         phone,
         country: country?.name ?? form.country,
         bio: form.bio.trim(),
@@ -191,7 +204,7 @@ export default function WriterApplyPage() {
                 <Link href="/journalists/login" className="underline font-semibold">
                   /journalists/login
                 </Link>{' '}
-                with the email and password you provided.
+                {session?.viaGoogle ? 'with Google.' : 'with the email and password you provided.'}
               </p>
               <div className="mt-5">
                 <Link
@@ -247,6 +260,15 @@ export default function WriterApplyPage() {
                 autoComplete="off"
               />
             </div>
+            {!sessionLoading && !session && <WriterGoogleButton returnTo="/write-for-us/apply" />}
+            {session && (
+              <div className="rounded-sm border border-green-200 bg-green-50 p-4 text-sm text-green-900">
+                You are signed in{session.viaGoogle ? ' with Google' : ''} as <strong>{session.email}</strong>. No password is needed.{' '}
+                <button type="button" onClick={signOut} className="underline font-semibold">
+                  Use a different account
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <Field label="Full Name *">
                 <input
@@ -276,11 +298,13 @@ export default function WriterApplyPage() {
                   type="email"
                   required
                   value={form.email}
+                  readOnly={Boolean(session)}
                   onChange={(e) => setField('email', e.target.value)}
                   className={inputClass}
                   placeholder="jane@example.com"
                 />
               </Field>
+              {!session && (
               <Field
                 label="Password *"
                 hint="You will use this to log in once approved. Minimum 8 characters."
@@ -295,6 +319,7 @@ export default function WriterApplyPage() {
                   placeholder="At least 8 characters"
                 />
               </Field>
+              )}
             </div>
 
             <Field label="Country / Region *">

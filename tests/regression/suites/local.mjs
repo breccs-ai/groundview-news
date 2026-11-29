@@ -406,6 +406,60 @@ export default async function run() {
     }
   }
 
+  // ---------- Writer application: signed-in applicants (for example with Google) and the profile-overwrite fix
+  {
+    const applyPrefix = 'zz-apply-' + Date.now();
+    const applyBody = (over = {}) => ({ full_name: 'Zed Applicant', pen_name: 'Z. Applicant', phone: '+44 7000000000', country: 'United Kingdom', bio: 'I write about trade policy and regional politics in southern Africa.', categories: ['World Politics'], ...over });
+    const applyPost = (body, token, n) => fetch(BASE + '/api/writer/apply', { method: 'POST', headers: { ...JSON_H, 'x-real-ip': '10.' + RUN + '.' + n + '.9', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
+    const mkUser = async (tag) => {
+      const email = `${applyPrefix}-${tag}@example.com`;
+      const password = 'Zz-' + Math.random().toString(36).slice(2) + 'Aa1!';
+      const c = await sb.auth.admin.createUser({ email, password, email_confirm: true });
+      assert(!c.error, 'could not create the test user');
+      const cl = createClient(URL_, ANON, { auth: { persistSession: false } });
+      const si = await cl.auth.signInWithPassword({ email, password });
+      return { email, id: c.data.user.id, token: si.data.session.access_token };
+    };
+    try {
+      await test('writer application: a signed-in applicant needs no password, is pending approval (never active), and the address comes from their sign-in', async () => {
+        const u = await mkUser('new');
+        const r = await applyPost(applyBody({ email: 'someone-else@example.com' }), u.token, 1);
+        assert(r.status === 200, 'HTTP ' + r.status + ' ' + (await r.text()));
+        const { data: p } = await sb.from('profiles').select('id,email,subscription_status,role,roles,application_status').eq('id', u.id).single();
+        assert(p.email === u.email, 'the profile must use the signed-in address, not the one typed into the form: ' + p.email);
+        assert(p.subscription_status === 'pending_approval' && p.role === 'journalist', 'a new applicant must wait for approval: ' + JSON.stringify(p));
+        const none = await applyPost(applyBody({ email: 'x@example.com' }), null, 2);
+        assert(none.status === 400, 'an anonymous applicant still needs a password, got ' + none.status);
+      });
+      await test('writer application: an existing profile cannot be overwritten by someone who only knows the email address', async () => {
+        const u = await mkUser('victim');
+        await sb.from('profiles').insert({ id: u.id, email: u.email, full_name: 'Original Name', role: 'advertiser', subscription_status: 'inactive', subscription_tier: 'free', application_status: 'pending_approval' });
+        const attack = await applyPost(applyBody({ email: u.email, password: 'Attacker-pass-1', full_name: 'Hacked Name' }), null, 3);
+        assert(attack.status === 409, 'an anonymous request for an existing profile should be refused, got ' + attack.status);
+        const { data: p } = await sb.from('profiles').select('full_name,role').eq('id', u.id).single();
+        assert(p.full_name === 'Original Name' && p.role === 'advertiser', 'the profile was changed without a sign-in: ' + JSON.stringify(p));
+        const other = await mkUser('other');
+        const wrong = await applyPost(applyBody({ email: u.email }), other.token, 4);
+        const { data: p2 } = await sb.from('profiles').select('full_name').eq('id', u.id).single();
+        assert(p2.full_name === 'Original Name', 'another signed-in person changed the profile');
+        assert(wrong.status !== 500, 'unexpected server error');
+        const own = await applyPost(applyBody({ full_name: 'Updated By Owner' }), u.token, 5);
+        assert(own.status === 200, 'the owner should be able to apply, got ' + own.status);
+        const { data: p3 } = await sb.from('profiles').select('full_name,roles,subscription_status').eq('id', u.id).single();
+        assert(p3.full_name === 'Updated By Owner' && (p3.roles || []).includes('journalist') && p3.subscription_status === 'pending_approval', 'owner application failed: ' + JSON.stringify(p3));
+      });
+    } finally {
+      const list = await sb.auth.admin.listUsers({ perPage: 1000 });
+      for (const u of (list.data && list.data.users) || []) {
+        if ((u.email || '').startsWith(applyPrefix)) {
+          await sb.from('journalist_approval_assignments').delete().eq('journalist_id', u.id);
+          await sb.from('profiles').delete().eq('id', u.id);
+          await sb.auth.admin.deleteUser(u.id);
+        }
+      }
+    }
+  }
+
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const left = (await sb.from('articles').select('id').like('slug', 'zz-%')).data.length;
     const supp = (await sb.from('email_suppressions').select('email').like('email', 'zz-%')).data.length;

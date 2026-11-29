@@ -6,6 +6,8 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { supabase } from '@/lib/supabase';
+import WriterGoogleButton from '@/components/WriterGoogleButton';
+import { useWriterSession } from '@/lib/hooks/useWriterSession';
 
 // Aligned with the writer onboarding category list — see app/write-for-us/apply/page.tsx.
 const EXPERTISE_OPTIONS = [
@@ -44,6 +46,13 @@ function JournalistRegisterInner() {
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
   const [successDetail, setSuccessDetail] = useState<{ existing: boolean; message: string } | null>(null);
+  const { session, loading: sessionLoading, signOut } = useWriterSession();
+
+  // Already signed in (for example with Google): use that account and skip the password.
+  useEffect(() => {
+    if (!session) return;
+    setForm((p) => ({ ...p, email: session.email, full_name: p.full_name || session.name }));
+  }, [session]);
 
   useEffect(() => {
     const h = searchParams.get('emailHint')?.trim();
@@ -62,8 +71,8 @@ function JournalistRegisterInner() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (form.password !== form.confirm) { setErrorMsg('Passwords do not match.'); setStatus('error'); return; }
-    if (form.password.length < 8) { setErrorMsg('Password must be at least 8 characters.'); setStatus('error'); return; }
+    if (!session && form.password !== form.confirm) { setErrorMsg('Passwords do not match.'); setStatus('error'); return; }
+    if (!session && form.password.length < 8) { setErrorMsg('Password must be at least 8 characters.'); setStatus('error'); return; }
     if (form.expertise.length === 0) { setErrorMsg('Please select at least one area of expertise.'); setStatus('error'); return; }
 
     setStatus('loading');
@@ -72,9 +81,12 @@ function JournalistRegisterInner() {
     const emailTrim = form.email.trim();
     const password = form.password;
 
-    const signUp = await supabase.auth.signUp({ email: emailTrim, password });
-
     let uid: string | undefined;
+
+    if (session) {
+      uid = session.id;
+    } else {
+    const signUp = await supabase.auth.signUp({ email: emailTrim, password });
 
     if (signUp.error) {
       const em = signUp.error.message.toLowerCase();
@@ -104,6 +116,7 @@ function JournalistRegisterInner() {
     } else {
       uid = signUp.data.user?.id;
     }
+    }
 
     if (!uid) {
       setErrorMsg('Registration failed. Please try again.');
@@ -113,7 +126,10 @@ function JournalistRegisterInner() {
 
     const profileRes = await fetch('/api/journalist/register', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
+      },
       body: JSON.stringify({
         id: uid,
         email: emailTrim,
@@ -220,7 +236,7 @@ function JournalistRegisterInner() {
             </div>
             <div>
               <label className="block text-xs font-semibold uppercase tracking-widest text-gray-500 mb-1.5">Email Address *</label>
-              <input type="email" name="email" value={form.email} onChange={handleChange} required
+              <input type="email" name="email" value={form.email} onChange={handleChange} required readOnly={Boolean(session)}
                 className="w-full border border-gray-300 rounded-sm px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:border-blue-800 transition-colors"
                 placeholder="jane@example.com" />
             </div>
@@ -247,6 +263,7 @@ function JournalistRegisterInner() {
                 className="w-full border border-gray-300 rounded-sm px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:border-blue-800 transition-colors resize-none"
                 placeholder="A brief description of your background and areas of expertise" />
             </div>
+            {!session && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-widest text-gray-500 mb-1.5">Password *</label>
@@ -261,6 +278,7 @@ function JournalistRegisterInner() {
                   placeholder="Re-enter password" />
               </div>
             </div>
+            )}
 
             {status === 'error' && <p className="text-sm text-red-600">{errorMsg}</p>}
 
