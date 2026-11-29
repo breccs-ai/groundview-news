@@ -13,6 +13,7 @@ export const revalidate = 300;
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://groundviewnews.com'),
+  alternates: { types: { 'application/rss+xml': '/rss.xml' } },
   title: 'Ground View News: Independent Global Commentary',
   description:
     'Ground View News publishes independent commentary on global affairs, human rights, world politics, and the global economy.',

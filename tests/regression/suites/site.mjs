@@ -134,6 +134,23 @@ export default async function run() {
   const articleUrls = locs.filter((l) => /\/articles\//.test(l));
   const categoryUrls = locs.filter((l) => /\/category\//.test(l));
 
+  await test('RSS feed is valid, lists recent articles, and every link is the article\'s own address', async () => {
+    const r = await get('/rss.xml');
+    assert(r.status === 200 && /<rss[^>]*version="2.0"/.test(r.text), 'HTTP ' + r.status);
+    const links = [...r.text.matchAll(/<item>[\s\S]*?<link>([^<]+)<\/link>/g)].map((m) => m[1]);
+    assert(links.length >= 5, 'only ' + links.length + ' items');
+    assert(links.every((l) => /^https:\/\/groundviewnews\.com\/articles\/[a-z0-9-]+$/.test(l)), 'a feed link is not an article address');
+    assert(!/<description>\s*<\/description>/.test(r.text), 'an item has an empty description');
+    return links.length + ' items';
+  });
+  await test('the site does not ask readers to pay: no subscription prices, no early-access banner, newsletter link in the menu', async () => {
+    const sub = await get('/subscribe');
+    assert(sub.status === 200 && !/£4\.99|£39/.test(sub.text) && /newsletter/i.test(sub.text), '/subscribe still sells a subscription');
+    const home = await get('/');
+    assert(!/£4\.99|Subscribers are reading this now|reader-supported/i.test(home.text), 'the homepage still promotes paid subscription');
+    assert(/>Newsletter</.test(home.text), 'the menu does not link to the newsletter');
+  });
+
   // ---------- Categories
   const catData = {};
   await pool(categoryUrls, 5, async (u) => {

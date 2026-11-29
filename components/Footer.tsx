@@ -213,6 +213,9 @@ export default function Footer() {
             <Link href="/privacy-policy" className="hover:text-white transition-colors">
               Privacy Policy
             </Link>
+            <Link href="/rss.xml" className="hover:text-white transition-colors">
+              RSS
+            </Link>
             <Link href="/terms" className="hover:text-white transition-colors">
               Terms &amp; Conditions
             </Link>
