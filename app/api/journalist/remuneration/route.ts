@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServiceSupabase } from '@/lib/supabase-service';
 import { getApprovedWriter } from '@/lib/writer-server-auth';
+import { computeWriterPool, parseExcludedIds, engagementWeight } from '@/lib/writer-pool';
 
 const PAYMENT_METHODS = new Set([
   'bank_transfer',
@@ -53,7 +54,7 @@ export async function GET(req: NextRequest) {
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
   const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
-  const [viewsResult, adsResult, platformCosts] = await Promise.all([
+  const [viewsResult, adsResult, excludedRaw] = await Promise.all([
     service
       .from('article_views')
       .select('article_id, journalist_id, engagement_score')
@@ -65,23 +66,21 @@ export async function GET(req: NextRequest) {
       .in('status', ['active', 'expired'])
       .gte('paid_at', monthStart)
       .lt('paid_at', monthEnd),
-    settingNumber('platform_cost_monthly', 0),
+    service.from('site_settings').select('value').eq('key', 'writer_pool_excluded_profile_ids').maybeSingle(),
   ]);
-  const weight = (score: unknown) => {
-    const n = Number(score);
-    const normalized = Number.isFinite(n) ? n : 1;
-    return normalized < 0.5 ? 0.2 : normalized;
-  };
+  const weight = engagementWeight;
   const currentViews = viewsResult.data || [];
-  const totalWeight = currentViews.reduce((sum, row) => sum + weight(row.engagement_score), 0);
+  const excludedIds = parseExcludedIds((excludedRaw.data as { value?: unknown } | null)?.value);
   const writerViews = currentViews.filter((row) => row.journalist_id === writer.id);
-  const writerWeight = writerViews.reduce((sum, row) => sum + weight(row.engagement_score), 0);
   const adRevenue = (adsResult.data || []).reduce((sum, row) => {
     const amount = Number(row.price_paid ?? row.price_gbp);
     return sum + (Number.isFinite(amount) ? amount : 0);
   }, 0);
-  const currentPool = Math.max(0, adRevenue - platformCosts) * (sharePercent / 100);
-  const accruingEstimate = totalWeight > 0 ? currentPool * (writerWeight / totalWeight) : 0;
+  // Same calculation as the monthly statements: no deduction, outside writers only.
+  const poolNow = computeWriterPool({ adRevenue, sharePercent, views: currentViews, excludedIds });
+  const currentPool = poolNow.pool;
+  const writerWeight = poolNow.byWriter.get(String(writer.id).toLowerCase())?.weight ?? 0;
+  const accruingEstimate = poolNow.byWriter.get(String(writer.id).toLowerCase())?.amount ?? 0;
 
   const articleWeights = new Map<string, number>();
   for (const row of writerViews) {

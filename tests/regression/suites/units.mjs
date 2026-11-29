@@ -308,6 +308,46 @@ export default async function run() {
     assert(/no payment is due for that month/.test(emails), 'writer emails do not say that no advertising revenue means no payment');
     assert(!/counts toward your earnings on that article/.test(emails), 'writer emails still overstate how a click earns money');
   });
+  const wp = load('@/lib/writer-pool');
+  await test('writer pool: a percentage of ad revenue, nothing deducted, and no revenue means no pool', () => {
+    const views = [{ journalist_id: 'a', engagement_score: 1 }, { journalist_id: 'b', engagement_score: 1 }];
+    const r = wp.computeWriterPool({ adRevenue: 500, sharePercent: 30, views });
+    assert(r.pool === 150, 'pool should be exactly 30% of 500 (no 25 pound deduction): ' + r.pool);
+    assert(r.byWriter.get('a').amount === 75 && r.byWriter.get('b').amount === 75, 'two equal writers should get 75 each');
+    const none = wp.computeWriterPool({ adRevenue: 0, sharePercent: 30, views });
+    assert(none.pool === 0 && [...none.byWriter.values()].every((w) => w.amount === 0), 'no advertising revenue must mean no money for anyone');
+    assert(wp.computeWriterPool({ adRevenue: -50, sharePercent: 30, views }).pool === 0, 'negative revenue must not create a pool');
+    assert(wp.computeWriterPool({ adRevenue: 100, sharePercent: 150, views }).pool === 100, 'a share over 100 percent is capped');
+  });
+  await test('writer pool: the staff byline and readership with no writer are left out, so outside writers share the whole pool', () => {
+    const staff = '510f8a8c-21f8-45cb-95ed-47881c34900b';
+    const views = [];
+    for (let i = 0; i < 80; i++) views.push({ journalist_id: staff, engagement_score: 1 });   // the editor byline: 80 views
+    for (let i = 0; i < 10; i++) views.push({ journalist_id: 'outside-1', engagement_score: 1 });
+    for (let i = 0; i < 10; i++) views.push({ journalist_id: 'outside-2', engagement_score: 1 });
+    for (let i = 0; i < 50; i++) views.push({ journalist_id: null, engagement_score: 1 });    // no writer attached
+    const ex = wp.parseExcludedIds(' ' + staff.toUpperCase() + ' , ');
+    const r = wp.computeWriterPool({ adRevenue: 1000, sharePercent: 30, views, excludedIds: ex });
+    assert(r.pool === 300, 'pool is 30% of 1000');
+    assert(!r.byWriter.has(staff), 'the staff account must not receive anything');
+    assert(Math.abs(r.byWriter.get('outside-1').amount - 150) < 1e-9 && Math.abs(r.byWriter.get('outside-2').amount - 150) < 1e-9, 'the two outside writers should share the full 300 equally');
+    const total = [...r.byWriter.values()].reduce((s, w) => s + w.amount, 0);
+    assert(Math.abs(total - 300) < 1e-9, 'the whole pool should be distributed, got ' + total);
+    const without = wp.computeWriterPool({ adRevenue: 1000, sharePercent: 30, views });
+    assert(without.byWriter.get('outside-1').amount < 50, 'without the exclusion the staff byline would take most of the pool');
+  });
+  await test('writer pool: low-engagement views count a fifth, and the three places that use the pool no longer deduct a platform cost', async () => {
+    assert(wp.engagementWeight(0.1) === 0.2 && wp.engagementWeight(0.5) === 0.5 && wp.engagementWeight(undefined) === 1 && wp.engagementWeight('x') === 1, 'weights wrong');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
+    for (const f of ['app/api/cron/calculate-revenue/route.ts', 'app/api/journalist/remuneration/route.ts', 'app/api/admin/journalists/route.ts']) {
+      const code = fs.readFileSync(path.join(root, ...f.split('/')), 'utf8');
+      assert(!/getSettingNumber\([^)]*platform_cost_monthly|settingNumber\('platform_cost_monthly'/.test(code), f + ' still deducts a platform cost');
+      assert(/computeWriterPool/.test(code), f + ' does not use the shared pool calculation');
+    }
+  });
+
   // ---- Editorial routing
   const ed = load('@/lib/editorial-category');
   await test('editorial routing: sensitive categories need a human, others do not', () => {

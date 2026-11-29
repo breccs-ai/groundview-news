@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { computeWriterPool, parseExcludedIds } from '@/lib/writer-pool';
 import { getServiceSupabase } from '@/lib/supabase-service';
 import { isAdminServerSession } from '@/lib/admin-server';
 
@@ -53,7 +54,7 @@ async function computePeriodShare(
   supabase: NonNullable<ReturnType<typeof getServiceSupabase>>,
   range: PeriodRange,
   sharePercent: number,
-  platformCosts: number
+  excludedIds: Set<string>
 ) {
   const { data: monthViews } = await supabase
     .from('article_views')
@@ -61,8 +62,6 @@ async function computePeriodShare(
     .gte('created_at', range.startISO)
     .lt('created_at', range.endISO);
 
-  const weightedByJournalist = buildWeightedMap((monthViews || []) as ViewRow[]);
-  const totalWeighted = Array.from(weightedByJournalist.values()).reduce((a, b) => a + b, 0);
 
   const { data: monthAds } = await supabase
     .from('advertisements')
@@ -77,14 +76,17 @@ async function computePeriodShare(
     return s + (Number.isFinite(v) ? v : 0);
   }, 0);
 
-  const netRevenue = Math.max(0, totalAdRevenue - platformCosts);
-  const journalistPool = netRevenue * (sharePercent / 100);
+  const result = computeWriterPool({
+    adRevenue: totalAdRevenue,
+    sharePercent,
+    views: (monthViews || []) as ViewRow[],
+    excludedIds,
+  });
+  const netRevenue = totalAdRevenue;
+  const journalistPool = result.pool;
 
   const owedByJournalist = new Map<string, number>();
-  for (const [jid, wv] of Array.from(weightedByJournalist.entries())) {
-    const viewShare = totalWeighted > 0 ? wv / totalWeighted : 0;
-    owedByJournalist.set(jid, journalistPool * viewShare);
-  }
+  for (const [jid, w] of Array.from(result.byWriter.entries())) owedByJournalist.set(jid, w.amount);
 
   const totalOwed = Array.from(owedByJournalist.values()).reduce((a, b) => a + b, 0);
 
@@ -108,15 +110,16 @@ export async function GET() {
     return NextResponse.json({ error: 'Server misconfigured' }, { status: 500 });
   }
 
-  const platformCosts = await getSettingNumber(supabase, 'platform_cost_monthly', 0);
+  const { data: excludedRow } = await supabase.from('site_settings').select('value').eq('key', 'writer_pool_excluded_profile_ids').maybeSingle();
+  const excludedIds = parseExcludedIds((excludedRow as { value?: unknown } | null)?.value);
   const sharePercent = await getSettingNumber(supabase, 'journalist_revenue_share_percent', 30);
 
   const thisMonthRange = currentMonthRangeUTC();
   const lastMonthRange = previousMonthRangeUTC();
 
   const [thisMonth, lastMonth] = await Promise.all([
-    computePeriodShare(supabase, thisMonthRange, sharePercent, platformCosts),
-    computePeriodShare(supabase, lastMonthRange, sharePercent, platformCosts),
+    computePeriodShare(supabase, thisMonthRange, sharePercent, excludedIds),
+    computePeriodShare(supabase, lastMonthRange, sharePercent, excludedIds),
   ]);
 
   const { data: profiles, error: pErr } = await supabase
@@ -175,7 +178,7 @@ export async function GET() {
 
   return NextResponse.json({
     share_percent: sharePercent,
-    platform_costs_gbp: platformCosts,
+    platform_costs_gbp: 0, // no deduction is taken any more
     this_month: {
       start: thisMonthRange.startISO,
       end: thisMonthRange.endISO,

@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { sendEmail } from '@/lib/email';
 import { WRITER_EMAIL_FROM } from '@/lib/writer-emails';
 import { emailShell } from '@/lib/email-branding';
+import { computeWriterPool, parseExcludedIds } from '@/lib/writer-pool';
 
 function getSupabase() {
   return createClient(
@@ -49,17 +50,13 @@ export async function GET(req: NextRequest) {
     return sum + (Number.isFinite(v) ? v : 0);
   }, 0);
 
-  // 2) Platform costs
-  const platformCosts = await getSettingNumber(supabase, 'platform_cost_monthly', 0);
-
-  // 3) Net revenue
-  const netRevenue = Math.max(0, totalAdRevenue - platformCosts);
-
-  // 4) Journalist pool
+  // 2) Writers' pool: a percentage of advertising revenue received, nothing deducted first.
+  //    Owner and staff accounts take no part (see lib/writer-pool.ts).
   const sharePercent = await getSettingNumber(supabase, 'journalist_revenue_share_percent', 30);
-  const journalistPool = netRevenue * (sharePercent / 100);
+  const { data: excludedRow } = await supabase.from('site_settings').select('value').eq('key', 'writer_pool_excluded_profile_ids').maybeSingle();
+  const excludedIds = parseExcludedIds((excludedRow as { value?: unknown } | null)?.value);
 
-  // 5) Weighted views total for previous month
+  // 3) Engagement-weighted views for the previous month
   const { data: views, error: viewsErr } = await supabase
     .from('article_views')
     .select('article_id, journalist_id, engagement_score, created_at')
@@ -68,53 +65,38 @@ export async function GET(req: NextRequest) {
 
   if (viewsErr) return NextResponse.json({ error: viewsErr.message }, { status: 400 });
 
-  const weighted = (views || []).map((v: any) => {
-    const e = Number(v.engagement_score);
-    const norm = Number.isFinite(e) ? e : 1;
-    const w = norm < 0.5 ? 0.2 : norm;
-    return { ...v, weighted_views: w };
-  });
+  const result = computeWriterPool({ adRevenue: totalAdRevenue, sharePercent, views: views || [], excludedIds });
+  const journalistPool = result.pool;
+  const totalWeightedViews = result.totalWeight;
 
-  const totalWeightedViews = weighted.reduce((sum: number, v: any) => sum + (Number(v.weighted_views) || 0), 0);
-
-  // 6) Per journalist aggregation (only journalists with at least one published article that month)
-  // Assumption: article_views has journalist_id in your existing DB schema
-  const byJournalist = new Map<string, { weightedViews: number; views: number }>();
-  for (const v of weighted) {
-    const jid = String((v as any).journalist_id || '');
-    if (!jid) continue;
-    const prev = byJournalist.get(jid) || { weightedViews: 0, views: 0 };
-    prev.views += 1;
-    prev.weightedViews += Number((v as any).weighted_views) || 0;
-    byJournalist.set(jid, prev);
-  }
-
+  // No advertising revenue means nothing is due: no statements are created and nobody is emailed.
   const inserts: any[] = [];
-  for (const [journalistId, agg] of Array.from(byJournalist.entries())) {
-    if (totalWeightedViews <= 0) continue;
-    const viewShare = agg.weightedViews / totalWeightedViews;
-    const amountEarned = journalistPool * viewShare;
-    inserts.push({
-      journalist_id: journalistId,
-      month_start: startISO,
-      month_end: endISO,
-      total_ad_revenue: totalAdRevenue,
-      platform_costs: platformCosts,
-      net_revenue: netRevenue,
-      journalist_pool: journalistPool,
-      weighted_views: agg.weightedViews,
-      total_weighted_views: totalWeightedViews,
-      view_share: viewShare,
-      amount_earned: amountEarned,
-      status: 'pending',
-    });
+  if (journalistPool > 0) {
+    for (const [journalistId, w] of Array.from(result.byWriter.entries())) {
+      inserts.push({
+        journalist_id: journalistId,
+        month_start: startISO,
+        month_end: endISO,
+        total_ad_revenue: totalAdRevenue,
+        platform_costs: 0,
+        net_revenue: totalAdRevenue,
+        journalist_pool: journalistPool,
+        weighted_views: w.weight,
+        total_weighted_views: totalWeightedViews,
+        view_share: w.viewShare,
+        amount_earned: w.amount,
+        status: 'pending',
+      });
+    }
   }
 
   // 7) Write shares + email statements
-  const { data: shares, error: insertErr } = await supabase
-    .from('journalist_revenue_shares')
-    .insert(inserts)
-    .select('journalist_id, amount_earned, view_share, weighted_views');
+  const { data: shares, error: insertErr } = inserts.length
+    ? await supabase
+        .from('journalist_revenue_shares')
+        .insert(inserts)
+        .select('journalist_id, amount_earned, view_share, weighted_views')
+    : { data: [] as any[], error: null };
 
   if (insertErr) return NextResponse.json({ error: insertErr.message }, { status: 400 });
 
@@ -143,8 +125,6 @@ export async function GET(req: NextRequest) {
     ok: true,
     month: monthLabel,
     totalAdRevenue,
-    platformCosts,
-    netRevenue,
     journalistPool,
     totalWeightedViews,
     journalists: inserts.length,
