@@ -28,7 +28,10 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { category } = await params;
   const meta = getCategoryMeta(category);
+  // A section with no articles yet stays out of search results until it has some.
+  const hasArticles = (await getPublishedArticles({ category, limit: 1 })).length > 0;
   return {
+    robots: hasArticles ? undefined : { index: false, follow: true },
     title: `${meta.label} | Ground View News`,
     description: `Read the latest ${meta.label} articles from Ground View News, independent global commentary.`,
     alternates: {
@@ -78,6 +81,23 @@ export default async function CategoryPage({ params }: Props) {
         </div>
 
         <div className="max-w-4xl mx-auto px-4 md:px-8 py-12">
+          {!featured && (
+            <div className="text-center py-10">
+              <p
+                className="text-xl text-gray-900 font-semibold"
+                style={{ fontFamily: 'Playfair Display, Georgia, serif' }}
+              >
+                No articles in {meta.label} yet
+              </p>
+              <p className="mt-2 text-sm text-gray-600">
+                We have not published anything in this section yet. Try one of the other sections above, or{' '}
+                <Link href="/" className="underline hover:text-amber-700">
+                  go to the homepage
+                </Link>
+                .
+              </p>
+            </div>
+          )}
           {featured && (
             <>
               {/* Featured article */}

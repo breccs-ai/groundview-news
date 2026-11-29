@@ -145,10 +145,22 @@ export default async function run() {
       return `${(r.text.match(/\/articles\//g) || []).length} article links`;
     });
   });
-  await test('every category lists at least one article', () => {
+  await test('every section in the sitemap lists at least one article (empty sections are left out)', () => {
     const empty = Object.entries(catData).filter(([, r]) => !/\/articles\//.test(r.text)).map(([s]) => s);
     assert(empty.length === 0, 'empty: ' + empty.join(', '));
   }, { level: 'warn', severity: 'low' });
+  await test('menus and footer link only to sections that have articles (empty sections are hidden)', async () => {
+    const home = await get('/');
+    const linked = [...new Set([...home.text.matchAll(/href="\/category\/([a-z0-9-]+)"/g)].map((m) => m[1]))];
+    assert(linked.length > 0, 'no section links found on the homepage');
+    const empty = [];
+    for (const slug of linked) {
+      const r = catData[slug] || (await get('/category/' + slug));
+      if (!/\/articles\//.test(r.text)) empty.push(slug);
+    }
+    assert(empty.length === 0, 'the homepage links to empty sections: ' + empty.join(', '));
+    return linked.length + ' sections linked';
+  });
 
   // ---------- Every article
   const articles = {};

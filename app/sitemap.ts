@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { getPublishedArticles, CATEGORIES } from '@/lib/supabase';
+import { getActiveCategorySlugs } from '@/lib/active-categories';
 import { articleCanonicalUrl, getPublicSiteOrigin } from '@/lib/article-public-url';
 
 // Rebuild at most hourly so newly published and unpublished articles reach the sitemap
@@ -30,7 +31,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: p.priority,
   }));
 
-  const categoryEntries: MetadataRoute.Sitemap = CATEGORIES.map((c) => ({
+  const activeSlugs = new Set(await getActiveCategorySlugs());
+  const categoryEntries: MetadataRoute.Sitemap = CATEGORIES.filter((c) => activeSlugs.has(c.slug)).map((c) => ({
     url: `${origin}/category/${c.slug}`,
     changeFrequency: 'daily',
     priority: 0.6,

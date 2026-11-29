@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { CATEGORIES } from '@/lib/supabase';
+import { useActiveCategories } from '@/components/ActiveCategoriesProvider';
 
 type Props = {
   active?: string;
 };
 
 export default function CategoryFilter({ active }: Props) {
+  const categories = useActiveCategories();
   const inactiveClasses =
     'bg-gray-100 text-[#0f1f3d] border-gray-200 hover:bg-gray-200 hover:border-gray-300';
   const activeClasses = 'bg-gray-900 text-white border-gray-900';
@@ -22,7 +23,7 @@ export default function CategoryFilter({ active }: Props) {
       >
         All
       </Link>
-      {CATEGORIES.map((cat) => (
+      {categories.map((cat) => (
         <Link
           key={cat.slug}
           href={`/category/${cat.slug}`}

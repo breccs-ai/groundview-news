@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Search, Menu, X, ChevronDown, LogOut } from 'lucide-react';
-import { CATEGORIES } from '@/lib/supabase';
+import { useActiveCategories } from '@/components/ActiveCategoriesProvider';
 import CommentaryBanner from '@/components/CommentaryBanner';
 import { supabase } from '@/lib/supabase';
 import { hasAdvertiserRole, hasJournalistRole } from '@/lib/profile-roles';
@@ -23,6 +23,7 @@ const PRIMARY_LINKS: { href: string; label: string }[] = [
 ];
 
 export default function Navbar() {
+  const categories = useActiveCategories();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -182,7 +183,7 @@ export default function Navbar() {
                     className="absolute left-0 top-full mt-2 w-[28rem] max-w-[calc(100vw-2rem)] rounded-sm bg-[#0a1528] border border-white/15 shadow-2xl p-2 z-50"
                   >
                     <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
-                      {CATEGORIES.map((cat) => (
+                      {categories.map((cat) => (
                         <Link
                           key={cat.slug}
                           href={`/category/${cat.slug}`}
@@ -466,7 +467,7 @@ export default function Navbar() {
                   </button>
                   {mobileSectionsOpen && (
                     <ul id="mobile-sections" className="flex flex-col gap-0.5 pb-2">
-                      {CATEGORIES.map((cat) => (
+                      {categories.map((cat) => (
                         <li key={cat.slug}>
                           <Link
                             href={`/category/${cat.slug}`}

@@ -1,6 +1,8 @@
+'use client';
+
 import Link from 'next/link';
 import { Twitter, Linkedin, Facebook, Youtube } from 'lucide-react';
-import { CATEGORIES } from '@/lib/supabase';
+import { useActiveCategories } from '@/components/ActiveCategoriesProvider';
 import AdSlot from '@/components/ads/AdSlot';
 import FooterSubscribeNudge from '@/components/FooterSubscribeNudge';
 
@@ -12,6 +14,7 @@ const colHeading =
   'text-white text-xs font-semibold uppercase tracking-widest mb-4';
 
 export default function Footer() {
+  const categories = useActiveCategories();
   return (
     <footer style={{ backgroundColor: '#0f1f3d' }} className="text-gray-200 mt-20">
       <div className="max-w-7xl mx-auto px-4 md:px-8 pt-8">
@@ -85,11 +88,11 @@ export default function Footer() {
       {/* 4-column link grid */}
       <div className="max-w-7xl mx-auto px-4 md:px-8 py-10">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-8 gap-y-10">
-          {/* Column 1 — Sections (all 15) */}
+          {/* Column 1 — Sections */}
           <div>
             <h4 className={colHeading}>Sections</h4>
             <ul className="space-y-0.5">
-              {CATEGORIES.map((cat) => (
+              {categories.map((cat) => (
                 <li key={cat.slug}>
                   <Link href={`/category/${cat.slug}`} className={linkClass}>
                     {cat.label}

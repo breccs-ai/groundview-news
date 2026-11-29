@@ -3,7 +3,13 @@ import './globals.css';
 import type { Metadata } from 'next';
 import CookieConsent from '@/components/CookieConsent';
 import { SubscriptionProvider } from '@/components/SubscriptionProvider';
+import { ActiveCategoriesProvider } from '@/components/ActiveCategoriesProvider';
+import { getActiveCategorySlugs } from '@/lib/active-categories';
 import { DEFAULT_SHARE_IMAGE } from '@/lib/share-image';
+
+// Pages rebuild at least every five minutes so a section appears in the menus soon after its
+// first article is published.
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://groundviewnews.com'),
@@ -22,18 +28,21 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const activeCategorySlugs = await getActiveCategorySlugs();
   return (
     <html lang="en">
       <body>
-        <SubscriptionProvider>
-          {children}
-          <CookieConsent />
-        </SubscriptionProvider>
+        <ActiveCategoriesProvider slugs={activeCategorySlugs}>
+          <SubscriptionProvider>
+            {children}
+            <CookieConsent />
+          </SubscriptionProvider>
+        </ActiveCategoriesProvider>
       </body>
     </html>
   );
