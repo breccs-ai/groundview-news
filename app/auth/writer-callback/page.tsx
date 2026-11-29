@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { WRITER_RETURN_KEY, getWriterAuthClient } from '@/lib/writer-auth-client';
+import { supabase } from '@/lib/supabase';
 
 // Where Google sends a writer back to. It turns the one-time code into a signed-in session (kept, so the writer
 // dashboard sees it) and sends the writer on to the page they started from. It does NOT approve anyone: a new
@@ -32,8 +33,17 @@ export default function WriterCallbackPage() {
           return;
         }
         if (!code) throw new Error('missing code');
-        const { data, error } = await getWriterAuthClient().auth.exchangeCodeForSession(code);
+        const writerClient = getWriterAuthClient();
+        const { data, error } = await writerClient.auth.exchangeCodeForSession(code);
         if (error || !data.session) throw new Error(error?.message || 'no session');
+        // Hand the finished session to the site's main client (the one the dashboard reads), then clear this
+        // client's own copy.
+        const handed = await supabase.auth.setSession({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        });
+        if (handed.error) throw new Error(handed.error.message);
+        await writerClient.auth.signOut({ scope: 'local' }).catch(() => {});
         window.location.replace(returnTo);
       } catch (e) {
         console.error('[writer google sign-in] failed:', e);
