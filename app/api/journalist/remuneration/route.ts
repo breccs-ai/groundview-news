@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServiceSupabase } from '@/lib/supabase-service';
 import { getApprovedWriter } from '@/lib/writer-server-auth';
 import { computeWriterPool, parseExcludedIds, engagementWeight } from '@/lib/writer-pool';
+import { adRevenueForMonth } from '@/lib/ad-revenue';
 
 const PAYMENT_METHODS = new Set([
   'bank_transfer',
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   const service = getServiceSupabase();
   if (!service) return NextResponse.json({ error: 'Server misconfigured.' }, { status: 500 });
 
-  const [profileResult, sharesResult, requestsResult, sharePercent, minimum] = await Promise.all([
+  const [profileResult, sharesResult, requestsResult, sharePercent, minimum, holdDays] = await Promise.all([
     service.from('writer_payout_profiles').select('*').eq('journalist_id', writer.id).maybeSingle(),
     service
       .from('journalist_revenue_shares')
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest) {
       .order('requested_at', { ascending: false }),
     settingNumber('journalist_revenue_share_percent', 30),
     settingNumber('writer_payment_minimum_gbp', 25),
+    settingNumber('writer_payout_hold_days', 30),
   ]);
 
   if (sharesResult.error || requestsResult.error) {
@@ -54,28 +56,20 @@ export async function GET(req: NextRequest) {
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
   const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
-  const [viewsResult, adsResult, excludedRaw] = await Promise.all([
+  const [viewsResult, revenueNow, excludedRaw] = await Promise.all([
     service
       .from('article_views')
       .select('article_id, journalist_id, engagement_score')
       .gte('created_at', monthStart)
       .lt('created_at', monthEnd),
-    service
-      .from('advertisements')
-      .select('price_gbp, price_paid')
-      .in('status', ['active', 'expired'])
-      .gte('paid_at', monthStart)
-      .lt('paid_at', monthEnd),
+    adRevenueForMonth(service, new Date(monthStart), new Date(monthEnd)),
     service.from('site_settings').select('value').eq('key', 'writer_pool_excluded_profile_ids').maybeSingle(),
   ]);
   const weight = engagementWeight;
   const currentViews = viewsResult.data || [];
   const excludedIds = parseExcludedIds((excludedRaw.data as { value?: unknown } | null)?.value);
   const writerViews = currentViews.filter((row) => row.journalist_id === writer.id);
-  const adRevenue = (adsResult.data || []).reduce((sum, row) => {
-    const amount = Number(row.price_paid ?? row.price_gbp);
-    return sum + (Number.isFinite(amount) ? amount : 0);
-  }, 0);
+  const adRevenue = revenueNow.amount;
   // Same calculation as the monthly statements: no deduction, outside writers only.
   const poolNow = computeWriterPool({ adRevenue, sharePercent, views: currentViews, excludedIds });
   const currentPool = poolNow.pool;
@@ -104,6 +98,11 @@ export async function GET(req: NextRequest) {
     };
   }).sort((a, b) => b.estimated_earnings - a.estimated_earnings);
   const totalEarned = shares.reduce((sum, row) => sum + (Number(row.amount_earned) || 0), 0);
+  // A month's earnings can be requested once the month ended at least holdDays ago, so refunds have settled.
+  const releaseBefore = Date.now() - Math.max(0, holdDays) * 24 * 60 * 60 * 1000;
+  const releasedEarned = shares
+    .filter((row) => new Date(String(row.month_end)).getTime() <= releaseBefore)
+    .reduce((sum, row) => sum + (Number(row.amount_earned) || 0), 0);
   const committed = requests
     .filter((row) => ['requested', 'processing', 'paid'].includes(String(row.status)))
     .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
@@ -117,7 +116,9 @@ export async function GET(req: NextRequest) {
     requests,
     summary: {
       total_earned: totalEarned,
-      available: Math.max(0, totalEarned - committed),
+      available: Math.max(0, releasedEarned - committed),
+      in_hold: Math.max(0, totalEarned - releasedEarned),
+      hold_days: holdDays,
       pending_payment: committed - paid,
       paid,
       share_percent: sharePercent,

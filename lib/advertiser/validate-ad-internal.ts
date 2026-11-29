@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import { recordAdPayment } from '@/lib/ad-revenue';
 import OpenAI from 'openai';
 import { getServiceSupabase } from '@/lib/supabase-service';
 import { isProhibitedDestinationUrl } from '@/lib/advertiser/url-blocklist';
@@ -243,6 +244,19 @@ async function activateAd(ctx: AdContext, overrideReason?: string): Promise<Vali
   if (upErr) {
     console.error('[validate-ad] update', upErr.message);
     return { ok: false, error: upErr.message };
+  }
+
+  // Record the money received in the payments ledger (never throws). An annual payment is counted
+  // over twelve months by the writers' pool. The Stripe payment id makes a repeat activation harmless.
+  if (pricePaid && pricePaid > 0) {
+    await recordAdPayment(supabase, {
+      advertisementId,
+      amountGbp: pricePaid,
+      kind: 'payment',
+      paidAt: now,
+      months: billingCycle === 'annual' ? 12 : 1,
+      stripeRef: String(row.stripe_payment_intent_id || '') || `ad:${advertisementId}:initial`,
+    });
   }
 
   if (format === 'sponsored_article') {

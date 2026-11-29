@@ -4,6 +4,7 @@ import { sendEmail } from '@/lib/email';
 import { WRITER_EMAIL_FROM } from '@/lib/writer-emails';
 import { emailShell } from '@/lib/email-branding';
 import { computeWriterPool, parseExcludedIds } from '@/lib/writer-pool';
+import { adRevenueForMonth } from '@/lib/ad-revenue';
 
 function getSupabase() {
   return createClient(
@@ -35,20 +36,13 @@ export async function GET(req: NextRequest) {
   const supabase = getSupabase();
   const { startISO, endISO, monthLabel } = monthRangeUTC();
 
-  // 1) Total advertising revenue (previous month)
-  const { data: ads, error: adsErr } = await supabase
-    .from('advertisements')
-    .select('price_gbp, price_paid, status, paid_at, updated_at')
-    .in('status', ['active', 'expired'])
-    .gte('paid_at', startISO)
-    .lt('paid_at', endISO);
-
-  if (adsErr) return NextResponse.json({ error: adsErr.message }, { status: 400 });
-
-  const totalAdRevenue = (ads || []).reduce((sum, a: { price_gbp?: number; price_paid?: number }) => {
-    const v = Number(a.price_gbp ?? a.price_paid);
-    return sum + (Number.isFinite(v) ? v : 0);
-  }, 0);
+  // 1) Advertising revenue recognised for the previous month, from the payments ledger
+  //    (an annual payment counts a twelfth a month, every renewal counts, refunds reduce it).
+  const dryRun = req.nextUrl.searchParams.get('dry_run') === '1';
+  const monthStartDate = new Date(startISO);
+  const monthEndDate = new Date(endISO);
+  const revenue = await adRevenueForMonth(supabase, monthStartDate, monthEndDate);
+  const totalAdRevenue = revenue.amount;
 
   // 2) Writers' pool: a percentage of advertising revenue received, nothing deducted first.
   //    Owner and staff accounts take no part (see lib/writer-pool.ts).
@@ -71,7 +65,7 @@ export async function GET(req: NextRequest) {
 
   // No advertising revenue means nothing is due: no statements are created and nobody is emailed.
   const inserts: any[] = [];
-  if (journalistPool > 0) {
+  if (journalistPool > 0 && !dryRun) {
     for (const [journalistId, w] of Array.from(result.byWriter.entries())) {
       inserts.push({
         journalist_id: journalistId,
@@ -91,6 +85,20 @@ export async function GET(req: NextRequest) {
   }
 
   // 7) Write shares + email statements
+  if (dryRun) {
+    return NextResponse.json({
+      ok: true,
+      dry_run: true,
+      month: monthLabel,
+      totalAdRevenue,
+      revenue_source: revenue.source,
+      journalistPool,
+      totalWeightedViews,
+      writers_who_would_be_paid: journalistPool > 0 ? result.byWriter.size : 0,
+      excluded_accounts: Array.from(excludedIds).length,
+    });
+  }
+
   const { data: shares, error: insertErr } = inserts.length
     ? await supabase
         .from('journalist_revenue_shares')

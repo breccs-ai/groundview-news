@@ -348,6 +348,33 @@ export default async function run() {
     }
   });
 
+  const adRev = load('@/lib/ad-revenue');
+  await test('ad revenue ledger: monthly renewals count each month, an annual payment is spread over 12 months, refunds reduce it', () => {
+    const month = (y, m) => new Date(Date.UTC(y, m - 1, 1));
+    const rows = [
+      { amount_gbp: 149, paid_at: '2026-10-05T10:00:00Z', recognised_months: 1 },  // monthly ad, first month
+      { amount_gbp: 149, paid_at: '2026-11-04T10:00:00Z', recognised_months: 1 },  // its renewal
+      { amount_gbp: 1200, paid_at: '2026-10-20T10:00:00Z', recognised_months: 12 }, // an annual payment
+      { amount_gbp: -149, paid_at: '2026-11-18T10:00:00Z', recognised_months: 1 },  // a refund
+    ];
+    assert(adRev.recognisedRevenueForMonth(rows, month(2026, 9)) === 0, 'nothing before the first payment');
+    assert(adRev.recognisedRevenueForMonth(rows, month(2026, 10)) === 249, 'October: 149 monthly + 1/12 of 1200 = 249, got ' + adRev.recognisedRevenueForMonth(rows, month(2026, 10)));
+    assert(adRev.recognisedRevenueForMonth(rows, month(2026, 11)) === 100, 'November: renewal 149 - refund 149 + 100 annual = 100');
+    assert(adRev.recognisedRevenueForMonth(rows, month(2027, 9)) === 100, 'the annual payment still counts in its 12th month (September 2027)');
+    assert(adRev.recognisedRevenueForMonth(rows, month(2027, 10)) === 0, 'and stops after 12 months');
+    assert(adRev.recognisedRevenueForMonth([{ amount_gbp: 'oops', paid_at: 'not a date' }], month(2026, 10)) === 0, 'bad rows are ignored');
+  });
+  await test('ad revenue ledger: first payments and renewals are recorded where the money arrives', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
+    const read = (f) => fs.readFileSync(path.join(root, ...f.split('/')), 'utf8');
+    assert(/recordAdPayment/.test(read('lib/advertiser/validate-ad-internal.ts')), 'the first payment is not recorded when an ad goes live');
+    const hook = read('app/api/webhooks/stripe/route.ts');
+    assert(/kind: 'renewal'/.test(hook) && /charge\.refunded/.test(hook) && /kind: 'refund'/.test(hook), 'renewals or refunds are not recorded by the Stripe webhook');
+    for (const f of ['app/api/cron/calculate-revenue/route.ts', 'app/api/journalist/remuneration/route.ts', 'app/api/admin/journalists/route.ts']) assert(/adRevenueForMonth/.test(read(f)), f + ' does not use the payments ledger');
+  });
+
   // ---- Editorial routing
   const ed = load('@/lib/editorial-category');
   await test('editorial routing: sensitive categories need a human, others do not', () => {

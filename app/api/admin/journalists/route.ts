@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { computeWriterPool, parseExcludedIds } from '@/lib/writer-pool';
+import { adRevenueForMonth } from '@/lib/ad-revenue';
 import { getServiceSupabase } from '@/lib/supabase-service';
 import { isAdminServerSession } from '@/lib/admin-server';
 
@@ -63,18 +64,7 @@ async function computePeriodShare(
     .lt('created_at', range.endISO);
 
 
-  const { data: monthAds } = await supabase
-    .from('advertisements')
-    .select('price_gbp, price_paid, paid_at')
-    .in('status', ['active', 'expired'])
-    .gte('paid_at', range.startISO)
-    .lt('paid_at', range.endISO);
-
-  const totalAdRevenue = (monthAds || []).reduce((s, a) => {
-    const row = a as { price_gbp?: number; price_paid?: number };
-    const v = Number(row.price_paid ?? row.price_gbp);
-    return s + (Number.isFinite(v) ? v : 0);
-  }, 0);
+  const totalAdRevenue = (await adRevenueForMonth(supabase, new Date(range.startISO), new Date(range.endISO))).amount;
 
   const result = computeWriterPool({
     adRevenue: totalAdRevenue,

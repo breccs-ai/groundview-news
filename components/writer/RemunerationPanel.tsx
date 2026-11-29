@@ -45,6 +45,8 @@ type RemunerationData = {
     minimum_request: number;
     accruing_estimate: number;
     current_pool: number;
+    in_hold?: number;
+    hold_days?: number;
   };
   article_performance: Array<{
     id: string;
@@ -169,7 +171,8 @@ export default function RemunerationPanel() {
               Ground View News sets aside {data.summary.share_percent}% of net advertising revenue for writers.
               Your share is based on meaningful reader engagement with your published work, so earnings vary with
               advertising income and article performance and are never guaranteed. If no advertising revenue is
-              received in a month, no payment is due for that month.
+              received in a month, no payment is due for that month. Each month's earnings can be requested
+              {data.summary.hold_days ?? 30} days after that month ends, so that any advertiser refunds have settled.
             </p>
             <p>
               The strongest contribution is thoughtful, credible journalism. If you are proud of an article, you are
@@ -180,11 +183,12 @@ export default function RemunerationPanel() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
         {[
           ['Accruing this month', money(data.summary.accruing_estimate)],
           ['Total earned', money(data.summary.total_earned)],
           ['Available to request', money(data.summary.available)],
+          [`Held ${data.summary.hold_days ?? 30} days after month end`, money(data.summary.in_hold ?? 0)],
           ['Payment in progress', money(data.summary.pending_payment)],
           ['Paid to date', money(data.summary.paid)],
         ].map(([label, value]) => (

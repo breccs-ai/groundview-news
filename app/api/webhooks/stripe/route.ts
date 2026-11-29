@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { getServiceSupabase } from '@/lib/supabase-service';
 import { runAdvertisementValidation } from '@/lib/advertiser/validate-ad-internal';
+import { recordAdPayment } from '@/lib/ad-revenue';
 import {
   renewal_confirmed,
   payment_failed,
@@ -175,6 +176,17 @@ export async function POST(req: NextRequest) {
         })
         .eq('id', String(a.id));
 
+      // Every renewal is money received: record it so the writers' pool counts it in the month it arrives.
+      if (invoice.amount_paid && invoice.amount_paid > 0) {
+        await recordAdPayment(supabase, {
+          advertisementId: String(a.id),
+          amountGbp: invoice.amount_paid / 100,
+          kind: 'renewal',
+          months: billing === 'annual' ? 12 : 1,
+          stripeRef: invoice.id ? String(invoice.id) : `ad:${String(a.id)}:renewal:${renewals}`,
+        });
+      }
+
       const { data: prof } = await supabase
         .from('advertiser_profiles')
         .select('contact_name, email, company_name')
@@ -200,6 +212,30 @@ export async function POST(req: NextRequest) {
           `£${amount}`
         );
       }
+    }
+
+    // A refund of an advertising payment reduces the revenue the writers' pool is calculated from.
+    // (Needs the charge.refunded event to be switched on for this webhook in the Stripe dashboard.)
+    if (event.type === 'charge.refunded') {
+      const charge = event.data.object as Stripe.Charge;
+      const piId = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+      if (piId && charge.amount_refunded > 0) {
+        const { data: ad } = await supabase
+          .from('advertisements')
+          .select('id')
+          .eq('stripe_payment_intent_id', piId)
+          .maybeSingle();
+        const adId = (ad as { id?: string } | null)?.id;
+        if (adId) {
+          await recordAdPayment(supabase, {
+            advertisementId: adId,
+            amountGbp: -(charge.amount_refunded / 100),
+            kind: 'refund',
+            stripeRef: `refund:${charge.id}:${charge.amount_refunded}`,
+          });
+        }
+      }
+      return NextResponse.json({ received: true });
     }
 
     if (event.type === 'invoice.payment_failed') {
