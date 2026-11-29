@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { WRITER_RETURN_KEY, getWriterAuthClient } from '@/lib/writer-auth-client';
+import { WRITER_RETURN_KEY, WRITER_STORAGE_KEY, getWriterAuthClient } from '@/lib/writer-auth-client';
 import { supabase } from '@/lib/supabase';
 
 // Where Google sends a writer back to. It turns the one-time code into a signed-in session (kept, so the writer
@@ -43,7 +43,14 @@ export default function WriterCallbackPage() {
           refresh_token: data.session.refresh_token,
         });
         if (handed.error) throw new Error(handed.error.message);
-        await writerClient.auth.signOut({ scope: 'local' }).catch(() => {});
+        // Clear this client's own copy from the browser only. Do NOT call signOut here: even a "local" sign-out
+        // ends the session on the server, and it is the same session the main client now holds.
+        try {
+          window.localStorage.removeItem(WRITER_STORAGE_KEY);
+          window.localStorage.removeItem(WRITER_STORAGE_KEY + '-code-verifier');
+        } catch {
+          /* ignore */
+        }
         window.location.replace(returnTo);
       } catch (e) {
         console.error('[writer google sign-in] failed:', e);

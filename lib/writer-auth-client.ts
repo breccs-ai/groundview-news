@@ -9,6 +9,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
  * this client completes the exchange, and the return page then hands the finished session to the main client
  * (setSession), which is the one the writer dashboard reads. PKCE keeps tokens out of the address bar.
  */
+export const WRITER_STORAGE_KEY = 'gvn-writer-signin';
+
 let client: SupabaseClient | null = null;
 
 export function getWriterAuthClient(): SupabaseClient {
@@ -16,7 +18,7 @@ export function getWriterAuthClient(): SupabaseClient {
     client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
       auth: {
         flowType: 'pkce',
-        storageKey: 'gvn-writer-signin',
+        storageKey: WRITER_STORAGE_KEY,
         persistSession: true,
         autoRefreshToken: false,
         detectSessionInUrl: false,
