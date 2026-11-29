@@ -39,6 +39,13 @@ const nextConfig = {
   async redirects() {
     return [
       {
+        // There is no articles index page. Links that lost their slug (an old owner email did)
+        // land on the homepage instead of a 404. Temporary, so a real index can be added later.
+        source: '/articles',
+        destination: '/',
+        permanent: false,
+      },
+      {
         source: '/advertise/register',
         destination: '/advertiser/register',
         permanent: true,
