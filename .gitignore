@@ -39,3 +39,7 @@ groundview-news/
 
 # regression suite output
 tests/regression/results/
+
+# private working papers (internal plans and checklists; this repository is public)
+/reports/
+/drafts/
