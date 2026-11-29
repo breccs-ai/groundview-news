@@ -62,6 +62,11 @@ function hasLowVowelRatioWord(value: string): boolean {
   });
 }
 
+/** A word that mixes letters and digits ("John123abc", "aB3xK9qLm2Zp") is not a name a person types. */
+function hasLetterDigitMix(value: string): boolean {
+  return value.split(/\s+/).some((word) => /[A-Za-z]/.test(word) && /\d/.test(word));
+}
+
 function hasReadableWord(value: string): boolean {
   const words = value.match(/[A-Za-z]+/g) || [];
   return words.some((word) => word.length >= 2 && VOWEL_RE.test(word));
@@ -81,6 +86,7 @@ export function isPlausibleName(value: string): boolean {
     !hasEmbeddedRandomToken(value) &&
     !hasVowellessLongWord(value) &&
     !hasLowVowelRatioWord(value) &&
+    !hasLetterDigitMix(value) &&
     hasReadableWord(value)
   );
 }

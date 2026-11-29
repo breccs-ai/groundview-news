@@ -165,6 +165,8 @@ export default async function run() {
     assert(d.startsWith('When the United Arab Emirates announced it was leaving OPEC, markets reacted.'), d);
     assert(d.length <= 165 && !/[*#\[\]]/.test(d) && d.endsWith('...'), 'length or syntax: ' + d);
     assert(artDesc.articleDescription({ excerpt: '', subtitle: '', body: { markdown: '# Only a heading' } }) === '');
+    const longEx = artDesc.articleDescription({ excerpt: 'word '.repeat(80) });
+    assert(longEx.length <= 200 && longEx.endsWith('...'), 'long excerpts are cut to 200 characters: ' + longEx.length);
   });
 
   // ---- AI models in use
@@ -255,6 +257,32 @@ export default async function run() {
     assert(nlTok.verifyNewsletterToken('unsubscribe', 'reader@example.com', uu.searchParams.get('token')), 'unsubscribe token does not verify');
     assert(!/[—–]/.test(m.html + m.subject), 'contains an em or en dash');
     assert(/Hello,/.test(m.html) && /Hello Jo,/.test(nlMail.legacyReconfirmationEmail('j@example.com', 'Jo', new Date()).html), 'greeting wrong');
+  });
+
+  const rw = load('@/lib/resend-webhook');
+  await test('bounce webhook: only a correctly signed, fresh request is accepted', async () => {
+    const { createHmac } = await import('node:crypto');
+    const secretBytes = Buffer.from('unit-test-resend-secret');
+    const secret = 'whsec_' + secretBytes.toString('base64');
+    const body = JSON.stringify({ type: 'email.bounced', data: { to: ['a@b.co'] } });
+    const now = 1_800_000_000, id = 'msg_1';
+    const sig = 'v1,' + createHmac('sha256', secretBytes).update(`${id}.${now}.${body}`).digest('base64');
+    const ok = (over = {}) => rw.verifySvixSignature({ secret, id, timestamp: String(now), signatureHeader: sig, rawBody: body, nowSeconds: now, ...over });
+    assert(ok(), 'valid signature rejected');
+    assert(ok({ signatureHeader: 'v1,AAAA ' + sig }), 'a list with the right signature second should pass');
+    assert(!ok({ rawBody: body + ' ' }), 'tampered body accepted');
+    assert(!ok({ id: 'msg_2' }), 'wrong id accepted');
+    assert(!ok({ nowSeconds: now + 301 }), 'a replay after 5 minutes was accepted');
+    assert(!ok({ signatureHeader: null }) && !ok({ secret: '' }) && !ok({ signatureHeader: 'v2,' + sig.slice(3) }), 'missing or wrong-version signature accepted');
+  });
+  await test('bounce webhook: permanent bounces and complaints suppress; temporary failures and other events do not', () => {
+    const ev = (type, to, bounce) => ({ type, data: { to, email_id: 'e1', bounce } });
+    const hard = rw.suppressionsFromEvent(ev('email.bounced', ['Dead <Dead@Example.com>'], { type: 'Permanent', subType: 'General' }));
+    assert(hard.length === 1 && hard[0].email === 'dead@example.com' && hard[0].reason === 'bounced', JSON.stringify(hard));
+    assert(rw.suppressionsFromEvent(ev('email.bounced', ['x@y.co'], { type: 'Transient' })).length === 0, 'a temporary bounce suppressed an address');
+    const spam = rw.suppressionsFromEvent(ev('email.complained', ['a@b.co', 'c@d.co']));
+    assert(spam.length === 2 && spam.every((s) => s.reason === 'complained'), JSON.stringify(spam));
+    assert(rw.suppressionsFromEvent(ev('email.delivered', ['a@b.co'])).length === 0 && rw.suppressionsFromEvent(null).length === 0 && rw.suppressionsFromEvent({ type: 'email.bounced' }).length === 0, 'unrelated or malformed events must do nothing');
   });
 
   // ---- Editorial routing
