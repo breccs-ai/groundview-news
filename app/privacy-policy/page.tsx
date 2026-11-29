@@ -245,6 +245,14 @@ export default function PrivacyPolicyPage() {
               we only send you the newsletter once you have done so.
             </p>
             <p>
+              If you subscribe with Google, Google tells us your name and email address, which
+              Google has already verified, so we do not send a confirmation email. We use the
+              Google sign-in only to subscribe you: we keep your name and email address on the
+              subscriber list and delete the temporary sign-in record straight away. For every
+              subscriber we record when and how they agreed to receive the newsletter, so that we
+              can show consent if asked.
+            </p>
+            <p>
               We do not use your email address for any purpose other than sending the newsletter, and
               we do not share your email address with third-party advertisers.
             </p>

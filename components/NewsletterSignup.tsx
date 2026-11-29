@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Mail } from 'lucide-react';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 type Props = {
   variant?: 'section' | 'inline';
@@ -92,6 +93,7 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
           <p className="text-sm text-green-700 font-medium">Almost done. Check your inbox and click the link to confirm your subscription.</p>
         ) : (
           <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+            <GoogleSignInButton tone="light" />
             {honeypotField}
             <div className="flex flex-col sm:flex-row gap-3">
               <input
@@ -178,7 +180,8 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
             Almost done. Check your inbox and click the link to confirm your subscription.
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="max-w-md mx-auto flex flex-col gap-4">
+          <form onSubmit={handleSubmit} className="max-w-md mx-auto flex flex-col gap-4 text-left">
+            <GoogleSignInButton tone="dark" />
             {honeypotField}
             <div className="flex flex-col sm:flex-row gap-3">
               <input

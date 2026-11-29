@@ -56,7 +56,13 @@ export async function POST(req: NextRequest) {
 
   const { error } = await supabase
     .from('subscribers')
-    .update({ confirmed: true, unsubscribed_at: null })
+    .update({
+      confirmed: true,
+      unsubscribed_at: null,
+      consent_source: 'email_form',
+      consented_at: new Date().toISOString(),
+      consent_text: 'email_form_v1: I agree to receive the Ground View News newsletter. I can unsubscribe at any time. (Confirmed by clicking the link in the confirmation email.)',
+    })
     .eq('id', row.id);
   if (error) return newsletterHtmlPage(FAILED);
 

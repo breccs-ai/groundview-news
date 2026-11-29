@@ -285,6 +285,29 @@ export default async function run() {
     assert(rw.suppressionsFromEvent(ev('email.delivered', ['a@b.co'])).length === 0 && rw.suppressionsFromEvent(null).length === 0 && rw.suppressionsFromEvent({ type: 'email.bounced' }).length === 0, 'unrelated or malformed events must do nothing');
   });
 
+  await test('welcome email: tells the new subscriber what they joined, with a working personal unsubscribe link and no em dashes', () => {
+    const m = nlMail.newsletterWelcomeEmail('reader@example.com', 'Ada');
+    assert(/Hello Ada,/.test(m.html) && /weekly newsletter/.test(m.html), 'wording missing');
+    const u = m.html.match(/href="([^"]*\/api\/newsletter\/unsubscribe[^"]*)"/);
+    assert(u && nlTok.verifyNewsletterToken('unsubscribe', 'reader@example.com', new URL(u[1].replace(/&amp;/g, '&')).searchParams.get('token')), 'unsubscribe link missing or invalid');
+    assert(!/[—–]/.test(m.html + m.subject), 'contains an em or en dash');
+  });
+  await test('paid reader subscriptions and Google sign-in stay switched off unless their settings are set', async () => {
+    const flags = load('@/lib/feature-flags');
+    assert(flags.READER_SUBSCRIPTIONS_ENABLED === false, 'paid reader subscriptions should be off by default');
+    assert(flags.GOOGLE_SIGNIN_ENABLED === false, 'Google sign-in should be off until it has been set up');
+  });
+  await test('editorial policy and writer wording match how publishing and payments really work', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
+    const policy = fs.readFileSync(path.join(root, 'app', 'editorial-policy', 'page.tsx'), 'utf8');
+    assert(!/All articles are reviewed by an editor before publication/.test(policy), 'the policy still says every article is reviewed by an editor before publication');
+    assert(/daily report to our editor/.test(policy) && /automated check/.test(policy), 'the policy does not describe automated review and the daily report');
+    const emails = fs.readFileSync(path.join(root, 'lib', 'writer-emails.ts'), 'utf8');
+    assert(/no payment is due for that month/.test(emails), 'writer emails do not say that no advertising revenue means no payment');
+    assert(!/counts toward your earnings on that article/.test(emails), 'writer emails still overstate how a click earns money');
+  });
   // ---- Editorial routing
   const ed = load('@/lib/editorial-category');
   await test('editorial routing: sensitive categories need a human, others do not', () => {

@@ -33,6 +33,24 @@ export function newsletterConfirmationEmail(email: string, firstName: string): {
   };
 }
 
+/** Sent once when someone subscribes with Google. It is also the record that they were told what they signed up for. */
+export function newsletterWelcomeEmail(email: string, firstName: string): { subject: string; html: string } {
+  const unsubscribeUrl = newsletterLink('unsubscribe', email);
+  const name = firstName.trim() ? ` ${escapeHtml(firstName.trim())}` : '';
+  return {
+    subject: 'You are subscribed to the Ground View News newsletter',
+    html: emailShell(
+      `<p>Hello${name},</p>
+<p>You are now subscribed to the Ground View News weekly newsletter. Once a week we will send you the most-read independent commentary on world affairs, human rights, business and more.</p>
+<p>Every article on the site is free to read, and so is this newsletter. If you ever want to stop, you can <a href="${escapeHtml(unsubscribeUrl)}">unsubscribe here</a> in one click.</p>`,
+      {
+        footerExtra:
+          'You received this one-time email because you signed up to the Ground View News newsletter with Google at groundviewnews.com.',
+      },
+    ),
+  };
+}
+
 /**
  * One-off message to readers who signed up before the confirmation step existed. It asks them
  * once to confirm; nobody is subscribed to the digest unless they click. Sent at most once per

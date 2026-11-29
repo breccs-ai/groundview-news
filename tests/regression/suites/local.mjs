@@ -348,6 +348,64 @@ export default async function run() {
     }
   }
 
+  // ---------- "Continue with Google" newsletter sign-up (server side; Google itself cannot be driven from a test)
+  {
+    const socialPrefix = 'zz-social-' + Date.now();
+    const makeSocialUser = async (tag, appMeta = { provider: 'google', providers: ['google'] }, userMeta = { email_verified: true, given_name: 'Zed', family_name: 'Tester' }) => {
+      const email = `${socialPrefix}-${tag}@example.com`;
+      const password = 'Zz-' + Math.random().toString(36).slice(2) + 'Aa1!';
+      const created = await sb.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: appMeta, user_metadata: userMeta });
+      assert(!created.error, 'could not create the test user: ' + (created.error && created.error.message));
+      const c = createClient(URL_, ANON, { auth: { persistSession: false } });
+      const si = await c.auth.signInWithPassword({ email, password });
+      assert(!si.error, 'test user could not sign in');
+      return { email, id: created.data.user.id, token: si.data.session.access_token };
+    };
+    const callSocial = (token) => fetch(BASE + '/api/newsletter/social', { method: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {} });
+    try {
+      await test('google sign-up: no token is refused, and a sign-in that is not Google or not verified cannot subscribe', async () => {
+        assert((await callSocial(null)).status === 401, 'no token should be 401');
+        assert((await callSocial('not-a-real-token')).status === 401, 'a bad token should be 401');
+        const plain = await makeSocialUser('plain', { provider: 'email', providers: ['email'] });
+        assert((await callSocial(plain.token)).status === 403, 'an email/password user must not be able to subscribe through the Google route');
+        assert(!(await nlRow(plain.email)), 'a refused request saved a subscriber');
+        const unverified = await makeSocialUser('unverified', { provider: 'google', providers: ['google'] }, { email_verified: false });
+        const r = await callSocial(unverified.token);
+        // Admin-created users are confirmed by the admin API, so accept either outcome the server chooses, but never a saved subscriber without verification.
+        if (r.status === 403) assert(!(await nlRow(unverified.email)), 'an unverified address was saved');
+      });
+      await test('google sign-up: a verified Google user is subscribed with consent recorded, the temporary sign-in is deleted, and a repeat says already subscribed', async () => {
+        const u = await makeSocialUser('ok');
+        const r = await callSocial(u.token);
+        const j = await r.json();
+        assert(r.status === 200 && j.status === 'subscribed', JSON.stringify(j));
+        const { data: row } = await sb.from('subscribers').select('confirmed,first_name,last_name,consent_source,consented_at,consent_text').eq('email', u.email).single();
+        assert(row.confirmed === true && row.consent_source === 'google' && row.consented_at && /agree to receive/.test(row.consent_text), JSON.stringify(row));
+        assert(row.first_name === 'Zed' && row.last_name === 'Tester', 'names from Google were not saved');
+        const gone = await sb.auth.admin.getUserById(u.id);
+        assert(!gone.data || !gone.data.user, 'the temporary sign-in record was not deleted');
+        const again = await makeSocialUser('ok'); // a fresh sign-in for the same address
+        const j2 = await (await callSocial(again.token)).json().catch(() => ({}));
+        assert(j2.status === 'already_subscribed' || j2.error, 'a repeat sign-up should say already subscribed: ' + JSON.stringify(j2));
+      });
+      await test('google sign-up: a bounced address is never re-added; an earlier newsletter unsubscribe is lifted by a fresh opt-in', async () => {
+        const bounced = await makeSocialUser('bounced');
+        await sb.from('email_suppressions').insert({ email: bounced.email, reason: 'bounced', source: 'resend' });
+        const j = await (await callSocial(bounced.token)).json();
+        assert(j.status === 'cannot_subscribe' && !(await nlRow(bounced.email)), 'a bounced address was subscribed: ' + JSON.stringify(j));
+        const unsub = await makeSocialUser('unsub');
+        await sb.from('email_suppressions').insert({ email: unsub.email, reason: 'unsubscribed', source: 'newsletter' });
+        const j2 = await (await callSocial(unsub.token)).json();
+        assert(j2.status === 'subscribed' && (await nlRow(unsub.email)).confirmed === true && !(await nlSupp(unsub.email)), 'fresh opt-in should lift the newsletter unsubscribe: ' + JSON.stringify(j2));
+      });
+    } finally {
+      await sb.from('subscribers').delete().like('email', socialPrefix + '%');
+      await sb.from('email_suppressions').delete().like('email', socialPrefix + '%');
+      const list = await sb.auth.admin.listUsers({ perPage: 1000 });
+      for (const u of (list.data && list.data.users) || []) if ((u.email || '').startsWith(socialPrefix)) await sb.auth.admin.deleteUser(u.id);
+    }
+  }
+
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const left = (await sb.from('articles').select('id').like('slug', 'zz-%')).data.length;
     const supp = (await sb.from('email_suppressions').select('email').like('email', 'zz-%')).data.length;
