@@ -287,6 +287,8 @@ export default function JournalistRegisterPage() {
     <Suspense
       fallback={
         <div className="min-h-screen flex items-center justify-center bg-white">
+          {/* The page's heading, present in the server HTML so search engines see it before the form loads. */}
+          <h1 className="sr-only">Join as a contributor</h1>
           <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
         </div>
       }

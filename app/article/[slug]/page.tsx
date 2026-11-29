@@ -114,6 +114,8 @@ export default async function ArticlePage({ params }: Props) {
     .map((image) => ({
       ...image,
       caption: imageCaption(image, imageCount, article.title),
+      // Screen readers and search engines need a description even when the writer gave no caption.
+      alt: (image.caption || '').trim() || `Image from the article: ${article.title}`,
     }));
 
   const sharesParsed = parseArticleShares(article.shares);

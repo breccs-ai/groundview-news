@@ -138,7 +138,7 @@ function buildMarkdownComponents(
                 <div className="relative mx-auto aspect-video max-h-[640px] w-full max-w-full">
                   <Image
                     src={placement.image.url}
-                    alt=""
+                    alt={placement.image.alt || placement.image.caption || 'Article image'}
                     fill
                     sizes="(min-width: 1024px) 700px, 100vw"
                     style={{ objectFit: 'contain' }}

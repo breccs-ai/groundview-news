@@ -47,6 +47,8 @@ export type Article = {
 export type ArticleImage = {
   url: string;
   caption: string;
+  /** Text description for screen readers and search. Set at render time (caption, else the article title). */
+  alt?: string;
 };
 
 /** Legacy block-based body (pre–full Markdown). Still supported for rendering migration. */

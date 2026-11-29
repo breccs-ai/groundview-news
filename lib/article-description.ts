@@ -35,5 +35,16 @@ export function descriptionFromBody(body: unknown): string {
 
 /** The description search engines and link previews use: excerpt, then subtitle, then the opening text. */
 export function articleDescription(article: { excerpt?: string | null; subtitle?: string | null; body?: unknown }): string {
-  return (article.excerpt || '').trim() || (article.subtitle || '').trim() || descriptionFromBody(article.body);
+  const text = (article.excerpt || '').trim() || (article.subtitle || '').trim() || descriptionFromBody(article.body);
+  return clampDescription(text);
+}
+
+const MAX_DESCRIPTION = 200;
+
+/** Search results and link previews cut long descriptions anyway; cut at a word boundary on our terms. */
+function clampDescription(text: string): string {
+  if (text.length <= MAX_DESCRIPTION) return text;
+  const cut = text.slice(0, MAX_DESCRIPTION - 3);
+  const lastSpace = cut.lastIndexOf(' ');
+  return cut.slice(0, lastSpace > 120 ? lastSpace : cut.length).replace(/[\s,;:.\-]+$/, '') + '...';
 }

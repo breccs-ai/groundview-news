@@ -155,9 +155,9 @@ export default async function run() {
     const botty = subs.filter((s) => (s.email.split('@')[0].match(/\./g) || []).length >= 4).map((s) => s.email);
     assert(botty.length === 0, botty.length + ' look like bot sign-ups (many dots): ' + botty.slice(0, 3).join(', '));
   }, { level: 'warn', severity: 'low' });
-  await test('subscriber unsubscribe column is actually being used (nobody can unsubscribe if it is not)', () => {
-    const code = execSync('git grep -c unsubscribed_at -- app lib || true', { cwd: ROOT }).toString();
-    assert(/unsubscribed_at/.test(code), 'no code writes subscribers.unsubscribed_at; the newsletter has no working unsubscribe for subscribers');
+  await test('subscribers can unsubscribe: the newsletter unsubscribe route removes them and adds them to the suppression list', () => {
+    const code = fs.readFileSync(path.join(ROOT, 'app', 'api', 'newsletter', 'unsubscribe', 'route.ts'), 'utf8');
+    assert(/from\('email_suppressions'\)/.test(code) && /from\('subscribers'\)\.delete\(\)/.test(code), 'the newsletter unsubscribe route no longer suppresses and removes the subscriber');
   }, { level: 'warn', severity: 'medium' });
 
   // ---------- Outreach campaign

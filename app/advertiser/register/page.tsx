@@ -27,7 +27,15 @@ const COUNTRIES = [
 
 export default function AdvertiserRegisterV2Page() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-gray-500 text-sm">Loading…</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center text-gray-500 text-sm">
+          {/* The page's heading, present in the server HTML so search engines see it before the form loads. */}
+          <h1 className="sr-only">Create an advertiser account</h1>
+          Loading…
+        </div>
+      }
+    >
       <RegisterContent />
     </Suspense>
   );
