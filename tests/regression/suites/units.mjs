@@ -244,6 +244,19 @@ export default async function run() {
     assert(m.subject === 'New Article Published: Who Owns <Zimfest>?', m.subject);
   });
 
+  await test('re-confirmation email: names the signup date, has personal confirm and unsubscribe links, no em dashes', () => {
+    const m = nlMail.legacyReconfirmationEmail('reader@example.com', '', new Date('2026-09-03T10:00:00Z'));
+    assert(m.subject === 'Please confirm your Ground View News subscription', m.subject);
+    assert(/3 September 2026/.test(m.html), 'signup date missing');
+    const c = m.html.match(/href="([^"]*\/api\/newsletter\/confirm[^"]*)"/), u = m.html.match(/href="([^"]*\/api\/newsletter\/unsubscribe[^"]*)"/);
+    assert(c && u, 'confirm or unsubscribe link missing');
+    const cu = new URL(c[1].replace(/&amp;/g, '&')), uu = new URL(u[1].replace(/&amp;/g, '&'));
+    assert(nlTok.verifyNewsletterToken('confirm', 'reader@example.com', cu.searchParams.get('token')), 'confirm token does not verify');
+    assert(nlTok.verifyNewsletterToken('unsubscribe', 'reader@example.com', uu.searchParams.get('token')), 'unsubscribe token does not verify');
+    assert(!/[—–]/.test(m.html + m.subject), 'contains an em or en dash');
+    assert(/Hello,/.test(m.html) && /Hello Jo,/.test(nlMail.legacyReconfirmationEmail('j@example.com', 'Jo', new Date()).html), 'greeting wrong');
+  });
+
   // ---- Editorial routing
   const ed = load('@/lib/editorial-category');
   await test('editorial routing: sensitive categories need a human, others do not', () => {

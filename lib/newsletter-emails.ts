@@ -33,6 +33,35 @@ export function newsletterConfirmationEmail(email: string, firstName: string): {
   };
 }
 
+/**
+ * One-off message to readers who signed up before the confirmation step existed. It asks them
+ * once to confirm; nobody is subscribed to the digest unless they click. Sent at most once per
+ * address, and never to anyone on the suppression list.
+ */
+export function legacyReconfirmationEmail(
+  email: string,
+  firstName: string,
+  signedUpAt: Date,
+): { subject: string; html: string } {
+  const confirmUrl = newsletterLink('confirm', email);
+  const unsubscribeUrl = newsletterLink('unsubscribe', email);
+  const name = firstName.trim() ? ` ${escapeHtml(firstName.trim())}` : '';
+  const date = signedUpAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return {
+    subject: 'Please confirm your Ground View News subscription',
+    html: emailShell(
+      `<p>Hello${name},</p>
+<p>On ${escapeHtml(date)}, this email address was entered on the newsletter form at groundviewnews.com to receive the Ground View News weekly newsletter.</p>
+<p>Since then we have added a confirmation step, so that we only send the newsletter to people who have said yes. We are writing once to everyone who signed up earlier. To keep receiving it, please confirm:</p>
+<p style="margin:24px 0;"><a href="${escapeHtml(confirmUrl)}" style="background:#0f1f3d;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:4px;font-family:Arial,Helvetica,sans-serif;font-weight:bold;font-size:15px;display:inline-block;">Confirm my subscription</a></p>
+<p>If you do not confirm, we will not send you the newsletter, and we will delete this address from our list. If you did not sign up, or would rather not hear from us, you can ignore this email or <a href="${escapeHtml(unsubscribeUrl)}">unsubscribe here</a>. We will not email you about this again.</p>`,
+      {
+        footerExtra: `You received this one-off email because this address was entered on the Ground View News newsletter form at groundviewnews.com on ${escapeHtml(date)}. You will not receive the newsletter unless you confirm.`,
+      },
+    ),
+  };
+}
+
 export type DigestArticle = {
   title: string;
   slug: string;
