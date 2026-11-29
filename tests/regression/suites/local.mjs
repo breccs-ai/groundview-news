@@ -313,6 +313,41 @@ export default async function run() {
     await sb.from('email_suppressions').delete().like('email', 'zz-nl-%');
   }
 
+  // ---------- Bounce and complaint webhook (signed with a local test secret)
+  {
+    const rwSecretBytes = Buffer.from('local-test-resend-webhook-secret');
+    const rwEmail = 'zz-bounce-' + Date.now() + '@example.com';
+    const rwSend = (body, over = {}) => {
+      const raw = JSON.stringify(body), id = 'msg_local_' + Date.now(), ts = String(Math.floor(Date.now() / 1000));
+      const sig = 'v1,' + createHmac('sha256', rwSecretBytes).update(`${id}.${ts}.${raw}`).digest('base64');
+      return fetch(BASE + '/api/webhooks/resend', { method: 'POST', headers: { 'Content-Type': 'application/json', 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': sig, ...over }, body: raw });
+    };
+    try {
+      await test('bounce webhook: unsigned and wrongly signed requests are refused and change nothing', async () => {
+        const body = { type: 'email.bounced', data: { to: [rwEmail], email_id: 'e1', bounce: { type: 'Permanent' } } };
+        const unsigned = await fetch(BASE + '/api/webhooks/resend', { method: 'POST', headers: JSON_H, body: JSON.stringify(body) });
+        const wrong = await rwSend(body, { 'svix-signature': 'v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' });
+        assert([400, 503].includes(unsigned.status) && [400, 503].includes(wrong.status), `unsigned ${unsigned.status}, wrong ${wrong.status}`);
+        assert(!(await nlSupp(rwEmail)), 'a refused request wrote a suppression');
+      });
+      await test('bounce webhook: a permanent bounce suppresses the address, a temporary one does not, and an existing unsubscribe is kept', async () => {
+        const hard = await rwSend({ type: 'email.bounced', data: { to: [rwEmail], email_id: 'e2', bounce: { type: 'Permanent', subType: 'General' } } });
+        if (hard.status === 503) return 'skipped: start the dev server with RESEND_WEBHOOK_SECRET to run this';
+        assert(hard.status === 200, 'HTTP ' + hard.status);
+        const row = await nlSupp(rwEmail);
+        assert(row && row.reason === 'bounced' && row.source === 'resend', JSON.stringify(row));
+        const soft = 'zz-bounce-soft-' + Date.now() + '@example.com';
+        assert((await rwSend({ type: 'email.bounced', data: { to: [soft], bounce: { type: 'Transient' } } })).status === 200 && !(await nlSupp(soft)), 'a temporary bounce suppressed an address');
+        const unsub = 'zz-bounce-unsub-' + Date.now() + '@example.com';
+        await sb.from('email_suppressions').insert({ email: unsub, reason: 'unsubscribed', source: 'newsletter' });
+        await rwSend({ type: 'email.complained', data: { to: [unsub], email_id: 'e3' } });
+        assert((await nlSupp(unsub)).reason === 'unsubscribed', 'a complaint overwrote an unsubscribe');
+      });
+    } finally {
+      await sb.from('email_suppressions').delete().like('email', 'zz-bounce-%');
+    }
+  }
+
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const left = (await sb.from('articles').select('id').like('slug', 'zz-%')).data.length;
     const supp = (await sb.from('email_suppressions').select('email').like('email', 'zz-%')).data.length;

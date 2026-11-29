@@ -281,8 +281,10 @@ export default async function run() {
     if (!h('referrer-policy')) missing.push('Referrer-Policy');
     assert(missing.length === 0, 'missing: ' + missing.join(', '));
   }, { level: 'warn', severity: 'medium' });
-  await test('a Content-Security-Policy is set', () => {
-    assert(home.headers.get('content-security-policy'), 'no CSP header');
+  await test('a Content-Security-Policy is enforced (a report-only policy counts as the trial stage, not as done)', () => {
+    const enforced = home.headers.get('content-security-policy');
+    const reportOnly = home.headers.get('content-security-policy-report-only');
+    assert(enforced, reportOnly ? 'only report-only so far: review the [csp-report] logs, then enforce it' : 'no CSP header');
   }, { level: 'warn', severity: 'medium' });
   await test('server does not advertise its framework version', () => {
     const px = home.headers.get('x-powered-by');

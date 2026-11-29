@@ -25,9 +25,9 @@ const dynamic = (r) => r.includes('[');
 // Routes that are open to anonymous visitors by design.
 const PUBLIC = new Set([
   '/api/ads/display', '/api/ads/track', '/api/articles/view', '/api/newsletter', '/api/contact', '/api/advertise-enquiry',
-  '/api/writer/apply', '/api/journalist/register', '/api/advertiser/register', '/api/outreach/unsubscribe', '/api/newsletter/confirm', '/api/newsletter/unsubscribe', '/api/article-moderation/unpublish',
+  '/api/writer/apply', '/api/journalist/register', '/api/advertiser/register', '/api/outreach/unsubscribe', '/api/newsletter/confirm', '/api/newsletter/unsubscribe', '/api/article-moderation/unpublish', '/api/csp-report',
   '/api/journalists/unsubscribe-reminders', '/api/admin-auth', '/api/admin-auth/logout', '/api/admin-auth/session',
-  '/api/webhooks/stripe', '/api/advertiser/kyc/webhook', '/api/subscribe/success', '/api/advertiser/validate-ad',
+  '/api/webhooks/stripe', '/api/webhooks/resend', '/api/advertiser/kyc/webhook', '/api/subscribe/success', '/api/advertiser/validate-ad',
   '/api/me/subscription',
 ]);
 
@@ -94,6 +94,12 @@ export default async function run() {
       const r = await req(p, { method: 'POST', headers: JSON_H, body: JSON.stringify({ type: 'checkout.session.completed', data: { object: {} } }) });
       assert([400, 401, 403].includes(r.status), `${p} -> HTTP ${r.status}`);
     }
+  });
+
+  await test('Resend bounce webhook rejects unsigned requests (503 until RESEND_WEBHOOK_SECRET is set)', async () => {
+    const r = await req('/api/webhooks/resend', { method: 'POST', headers: JSON_H, body: JSON.stringify({ type: 'email.bounced', data: { to: ['zz-nobody@example.com'], bounce: { type: 'Permanent' } } }) });
+    assert([400, 401, 403, 503].includes(r.status), `HTTP ${r.status}`);
+    return r.status === 503 ? 'secret not set yet, so bounces and complaints are not being recorded' : 'signature enforced';
   });
 
   // ---------- Everything else needs a signed-in user: nothing should succeed anonymously
