@@ -13,7 +13,6 @@ export const revalidate = 300;
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://groundviewnews.com'),
-  alternates: { types: { 'application/rss+xml': '/rss.xml' } },
   title: 'Ground View News: Independent Global Commentary',
   description:
     'Ground View News publishes independent commentary on global affairs, human rights, world politics, and the global economy.',
@@ -37,6 +36,10 @@ export default async function RootLayout({
   const activeCategorySlugs = await getActiveCategorySlugs();
   return (
     <html lang="en">
+      <head>
+        {/* Lets feed readers and browsers find the RSS feed from any page (pages with their own metadata would otherwise drop it). */}
+        <link rel="alternate" type="application/rss+xml" title="Ground View News" href="/rss.xml" />
+      </head>
       <body>
         <ActiveCategoriesProvider slugs={activeCategorySlugs}>
           <SubscriptionProvider>
