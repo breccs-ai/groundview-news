@@ -217,7 +217,7 @@ export default function Navbar() {
                 href="#newsletter"
                 className={`px-3 py-2 rounded transition-colors ${sectionsLinkClass} hover:bg-white/10`}
               >
-                Subscribe
+                Newsletter
               </Link>
 
               <div ref={accountRef} className="relative">
@@ -399,7 +399,7 @@ export default function Navbar() {
                     href="#newsletter"
                     className="block px-3 py-3 min-h-11 text-base font-medium text-gray-100 hover:text-white hover:bg-white/10 rounded"
                   >
-                    Subscribe
+                    Newsletter
                   </Link>
                 </li>
 

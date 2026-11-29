@@ -59,10 +59,10 @@ export function applicationApprovedEmail(args: {
     <ol style="margin:8px 0 0 20px;padding:0;">
       <li style="margin-bottom:6px;"><strong>Draft</strong> your article in the editor.</li>
       <li style="margin-bottom:6px;"><strong>Submit</strong> it for review.</li>
-      <li style="margin-bottom:6px;">Our editors review it. If approved, you will receive an email from us.</li>
+      <li style="margin-bottom:6px;">It goes through our editorial review: an automated check first, and then, unless you are an established writer whose article passes that check, one of our editors. You will receive an email from us with the outcome.</li>
       <li style="margin-bottom:6px;">You then <strong>click Publish</strong> from your dashboard to take it live.</li>
     </ol>
-    <p><strong>How writer earnings work:</strong> Ground View News maintains a writer share pool funded from net advertising revenue. Your share is based on meaningful reader engagement with your published articles, so earnings vary with advertising income and article performance and are not guaranteed.</p>
+    <p><strong>How writer earnings work:</strong> Ground View News maintains a writer share pool funded from net advertising revenue. Your share is based on meaningful reader engagement with your published articles, so earnings vary with advertising income and article performance and are not guaranteed. If no advertising revenue is received in a month, no payment is due for that month.</p>
     <p>Your dashboard shows your monthly earnings, available balance, payment requests, and payout instructions. You can choose bank transfer, Wise, PayPal, mobile money, another remittance service, or describe another suitable method. We never require you to have a Stripe account.</p>
     <p>Our first priority is thoughtful, credible journalism. If you are proud of an article, you are welcome to share it with your community. You may also introduce appropriate advertising partners, but neither activity is required and neither affects editorial decisions.</p>
     <p>We are looking forward to reading your work and building Ground View News together.</p>
@@ -154,9 +154,9 @@ export function writerActivityReminderEmail(args: { id: string; fullName: string
       >Open your writer dashboard</a>
     </p>
     <p style="margin-top:24px;"><strong>How that connects to your earnings:</strong> Ground View News shares a percentage of net advertising revenue with writers each month. Your share of that pool is based on real reader engagement with your published articles — not just raw views, but how long readers stay and how far they read. The more readers your work reaches and holds, the larger your share of that month's pool.</p>
-    <p>If you're proud of a piece, sharing it with your own network directly grows that engagement — every reader who clicks through and stays counts toward your earnings on that article. This is entirely optional and never affects editorial decisions.</p>
+    <p>If you're proud of a piece, sharing it with your own network directly grows that engagement — every reader who clicks through and stays adds to your share of the monthly pool, which only has money in it when there is advertising revenue to share. This is entirely optional and never affects editorial decisions.</p>
     <p>Writers who publish five qualifying articles also become eligible for the Founding Lead Editor programme — an optional role for our first ten members that adds a small earnings weighting on top of the standard share.</p>
-    <p>Your dashboard shows your running monthly statement and payout options (bank transfer, Wise, PayPal, mobile money, or another method that works for you). As always, earnings vary with advertising income and article performance and are not guaranteed.</p>
+    <p>Your dashboard shows your running monthly statement and payout options (bank transfer, Wise, PayPal, mobile money, or another method that works for you). As always, earnings vary with advertising income and article performance and are not guaranteed, and if no advertising revenue is received in a month, no payment is due for that month.</p>
     <p>We'd love to see fresh coverage from you this week.</p>
   `, `
     You're receiving this because you hold an active writer account with Ground View News (${escapeHtml(siteUrl().replace(/^https?:\/\//, ''))}) and this is an occasional activity and earnings reminder for approved writers — not a required account notification.
@@ -203,7 +203,7 @@ export function articleDigestEmail(args: {
     `<p>Hi ${escapeHtml(firstName(args.fullName))},</p>
 <p>${escapeHtml(args.periodLabel)} on Ground View News:</p>
 <ul style="padding-left:20px;margin:16px 0;">${list}</ul>
-<p>If any of these resonate, sharing them with your own network helps grow readership for everyone — and every reader who clicks through and stays counts toward that writer's earnings on the piece.</p>`,
+<p>If any of these resonate, sharing them with your own network helps grow readership for everyone.</p>`,
     `You're receiving this because you hold an active writer account with Ground View News and this is an occasional roundup of colleagues' published work — not a required account notification.
 <br /><a href="${escapeHtml(unsubscribeUrl)}" style="color:#888;">Unsubscribe from these emails</a> — you will still receive essential account emails (application decisions, article approvals, and payment statements), which aren't optional.`
   );

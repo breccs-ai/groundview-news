@@ -17,13 +17,13 @@ export default function FooterSubscribeNudge() {
   return (
     <div className="border-t border-white/10">
       <div className="max-w-7xl mx-auto px-4 md:px-8 py-3 text-center text-xs sm:text-sm text-gray-300">
-        Support independent journalism —{' '}
+        Free weekly newsletter —{' '}
         <Link
           href="/subscribe"
           className="underline underline-offset-2 hover:text-white transition-colors"
           style={{ color: '#d4a017' }}
         >
-          Subscribe from £4.99/month
+          Get the week's top stories
         </Link>
       </div>
     </div>

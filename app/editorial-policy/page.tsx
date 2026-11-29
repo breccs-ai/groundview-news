@@ -13,7 +13,8 @@ const sections = [
   {
     title: 'Accuracy and Verification',
     body: [
-      'All articles are reviewed by an editor before publication. Factual claims must be supported by named sources, official documents, or on-record reporting. Where claims cannot be independently verified, this is disclosed to the reader.',
+      'Every article goes through editorial review before it is published. That review combines an automated check of quality, sourcing and content safety with review by our editors. Articles from new writers, articles on sensitive subjects (human rights reporting, conflict reporting and political commentary), and anything the automated check is unsure about are always read by an editor before they go live. An article from an established writer that passes the automated check with a high score may be published without waiting for an editor. Every article published that way is listed in a daily report to our editor, who can correct or remove it at any time.',
+      'Factual claims must be supported by named sources, official documents, or on-record reporting. Where claims cannot be independently verified, this is disclosed to the reader.',
       'We do not publish speculation presented as fact. We distinguish clearly between news reporting, analysis, and opinion.',
     ],
   },
@@ -43,6 +44,7 @@ const sections = [
     title: 'No Sponsored Editorial',
     body: [
       'Ground View News does not publish sponsored content presented as editorial. All advertising is clearly labelled as advertising and is separated visually and contextually from editorial content.',
+      'Where we offer sponsored placements, they are paid advertising, clearly labelled as Sponsored, and kept separate from editorial content. Sponsors have no say over what our writers publish.',
       'We do not accept payment for coverage, for positive or negative treatment of any subject, or for the placement or removal of editorial content.',
     ],
   },

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { READER_SUBSCRIPTIONS_ENABLED } from '@/lib/feature-flags';
 import { createClient } from '@supabase/supabase-js';
 import {
   getStripe,
@@ -25,6 +26,9 @@ export const runtime = 'nodejs';
  * their address so it pre-fills in Checkout. If absent, Stripe will collect it.
  */
 export async function POST(req: NextRequest) {
+  if (!READER_SUBSCRIPTIONS_ENABLED) {
+    return NextResponse.json({ error: 'Paid subscriptions are not currently offered.' }, { status: 410 });
+  }
   let body: { plan?: ReaderSubscriptionPlan; email?: string };
   try {
     body = await req.json();

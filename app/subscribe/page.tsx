@@ -2,13 +2,22 @@ import type { Metadata } from 'next';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import SubscribeCheckoutButton from '@/components/SubscribeCheckoutButton';
+import FreeNewsletterPage from '@/components/FreeNewsletterPage';
+import { READER_SUBSCRIPTIONS_ENABLED } from '@/lib/feature-flags';
 
-export const metadata: Metadata = {
-  title: 'Subscribe | Ground View News',
-  description:
-    'Support independent global commentary. Subscribe to Ground View News from £4.99/month — remove ads, get early access, and fund the writers behind every story.',
-  alternates: { canonical: '/subscribe' },
-};
+export const metadata: Metadata = READER_SUBSCRIPTIONS_ENABLED
+  ? {
+      title: 'Subscribe | Ground View News',
+      description:
+        'Support independent global commentary. Subscribe to Ground View News from £4.99/month — remove ads, get early access, and fund the writers behind every story.',
+      alternates: { canonical: '/subscribe' },
+    }
+  : {
+      title: 'Free weekly newsletter | Ground View News',
+      description:
+        'Get the week\'s top stories from Ground View News in your inbox, free. Independent global commentary on world politics, human rights, business and more.',
+      alternates: { canonical: '/subscribe' },
+    };
 
 const benefits: string[] = [
   'No advertisements while reading',
@@ -22,6 +31,7 @@ const NAVY = '#0f1f3d';
 const GOLD = '#d4a017';
 
 export default function SubscribePage() {
+  if (!READER_SUBSCRIPTIONS_ENABLED) return <FreeNewsletterPage />;
   return (
     <>
       <Navbar />

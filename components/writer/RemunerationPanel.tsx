@@ -168,7 +168,8 @@ export default function RemunerationPanel() {
             <p>
               Ground View News sets aside {data.summary.share_percent}% of net advertising revenue for writers.
               Your share is based on meaningful reader engagement with your published work, so earnings vary with
-              advertising income and article performance and are never guaranteed.
+              advertising income and article performance and are never guaranteed. If no advertising revenue is
+              received in a month, no payment is due for that month.
             </p>
             <p>
               The strongest contribution is thoughtful, credible journalism. If you are proud of an article, you are

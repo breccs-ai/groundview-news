@@ -18,6 +18,7 @@ import ArticleReadersLine from '@/components/ArticleReadersLine';
 import ArticleShareSection from '@/components/ArticleShareSection';
 import SubscriptionPromptBanner from '@/components/SubscriptionPromptBanner';
 import EarlyAccessBanner from '@/components/EarlyAccessBanner';
+import { READER_SUBSCRIPTIONS_ENABLED } from '@/lib/feature-flags';
 import { articleDescription } from '@/lib/article-description';
 import { getArticleBySlug, getPublishedArticles } from '@/lib/supabase';
 import type { ArticleImage } from '@/lib/supabase';
@@ -210,7 +211,7 @@ export default async function ArticlePage({ params }: Props) {
 
             {/* Main content — centred, never exceeds 720px on desktop */}
             <div className="min-w-0 w-full mx-auto lg:max-w-[720px]">
-              <EarlyAccessBanner publishAt={article.publish_at ?? null} />
+              {READER_SUBSCRIPTIONS_ENABLED && <EarlyAccessBanner publishAt={article.publish_at ?? null} />}
               <ArticleBodyRenderer
                 body={article.body}
                 injectMidAd
@@ -263,10 +264,12 @@ export default async function ArticlePage({ params }: Props) {
           </div>
         </div>
 
-        {/* Subscription prompt — non-blocking, dismissable, hidden for active subscribers */}
-        <div className="max-w-3xl mx-auto px-4 md:px-8">
-          <SubscriptionPromptBanner />
-        </div>
+        {/* Paid-subscription prompt: off while the site is funded by advertising (see lib/feature-flags.ts). */}
+        {READER_SUBSCRIPTIONS_ENABLED && (
+          <div className="max-w-3xl mx-auto px-4 md:px-8">
+            <SubscriptionPromptBanner />
+          </div>
+        )}
 
         {/* Related articles */}
         {relatedArticles.length > 0 && (
