@@ -177,7 +177,7 @@ export default async function run() {
     }, { severity: 'high' });
 
     // ---------- Database exposure through the public key
-    const tables = ['subscribers', 'contact_messages', 'profiles', 'advertisements', 'advertiser_profiles', 'moderation_queue', 'writer_feedback', 'article_views', 'article_shares', 'journalist_approval_assignments', 'writer_application_attempts', 'founding_lead_editor_memberships', 'founding_lead_editor_audit_log', 'journalist_communication_preferences', 'journalist_platform_feedback', 'site_settings', 'journalist_revenue_shares', 'writer_payout_profiles', 'writer_payment_requests', 'newsletter_subscribe_attempts', 'contact_message_attempts', 'email_suppressions', 'outreach_recipients', 'article_feedback', 'ad_reminder_log'];
+    const tables = ['subscribers', 'contact_messages', 'profiles', 'advertisements', 'advertiser_profiles', 'moderation_queue', 'writer_feedback', 'article_views', 'article_shares', 'journalist_approval_assignments', 'writer_application_attempts', 'founding_lead_editor_memberships', 'founding_lead_editor_audit_log', 'journalist_communication_preferences', 'journalist_platform_feedback', 'site_settings', 'journalist_revenue_shares', 'writer_payout_profiles', 'writer_payment_requests', 'newsletter_subscribe_attempts', 'contact_message_attempts', 'email_suppressions', 'outreach_recipients', 'article_feedback', 'ad_reminder_log', 'ad_payments'];
     await test(`the public database key cannot read any of ${tables.length} private tables`, async () => {
       const open = [];
       await pool(tables, 6, async (t) => { const r = await anon.from(t).select('*', { count: 'exact', head: true }); if (!r.error && r.count > 0) open.push(`${t}(${r.count})`); });
