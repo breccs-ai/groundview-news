@@ -25,7 +25,7 @@ const dynamic = (r) => r.includes('[');
 // Routes that are open to anonymous visitors by design.
 const PUBLIC = new Set([
   '/api/ads/display', '/api/ads/track', '/api/articles/view', '/api/newsletter', '/api/contact', '/api/advertise-enquiry',
-  '/api/writer/apply', '/api/journalist/register', '/api/advertiser/register', '/api/outreach/unsubscribe', '/api/newsletter/confirm', '/api/newsletter/unsubscribe',
+  '/api/writer/apply', '/api/journalist/register', '/api/advertiser/register', '/api/outreach/unsubscribe', '/api/newsletter/confirm', '/api/newsletter/unsubscribe', '/api/article-moderation/unpublish',
   '/api/journalists/unsubscribe-reminders', '/api/admin-auth', '/api/admin-auth/logout', '/api/admin-auth/session',
   '/api/webhooks/stripe', '/api/advertiser/kyc/webhook', '/api/subscribe/success', '/api/advertiser/validate-ad',
   '/api/me/subscription',

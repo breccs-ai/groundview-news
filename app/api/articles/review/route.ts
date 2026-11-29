@@ -9,6 +9,8 @@ import { normalizeEditorialCategory, requiresHumanEditorialReview } from '@/lib/
 import { articleCanonicalUrl, articlePublicPath } from '@/lib/article-public-url';
 import { WRITER_EMAIL_FROM } from '@/lib/writer-emails';
 import { emailShell, escapeHtml } from '@/lib/email-branding';
+import { ARTICLE_REVIEW_MODEL, runClaudeQualityReview, type QualityReviewResult } from '@/lib/article-review-ai';
+import { REVIEW_POLICY, decideReviewOutcome } from '@/lib/article-review-policy';
 
 type ReviewOutcome = 'published' | 'pending' | 'pending_editorial' | 'rejected';
 
@@ -168,14 +170,95 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const assessment = await runClaudeQualityReview({ title, category, bodyText });
+    // Problems the owner must hear about. Nothing here is ever hidden or papered over.
+    const problems: string[] = [];
+    if (moderation.unavailable) problems.push(`content moderation did not run (${moderation.unavailable})`);
 
-    const score = clampInt(Number(assessment.quality_score ?? 0), 0, 100);
-    const recommendation = String(assessment.recommendation || '').toLowerCase();
+    // Each article gets a limited number of paid reviews, so repeated resubmission cannot run up the bill.
+    const priorReviews = Number((article.moderation_score as { review_count?: unknown } | null)?.review_count) || 0;
+    const reviewLimitReached = priorReviews >= REVIEW_POLICY.maxAutomatedReviewsPerArticle;
+    const review: QualityReviewResult = reviewLimitReached
+      ? { status: 'unavailable', reason: `this article has already had ${priorReviews} automated reviews` }
+      : await runClaudeQualityReview({ title, category, bodyText });
 
-    // Writers no longer get auto-published — high-scoring articles still go to the admin queue
-    // so an editor can review and explicitly approve them for publishing.
-    if (score >= 50) {
+    let assessment: Record<string, unknown>;
+    if (review.status === 'ok') {
+      console.log('[articles/review] review ok', { model: review.model, usage: review.usage });
+      assessment = { ...review.assessment, automated_review: 'completed', model: review.model };
+    } else {
+      console.error('[articles/review] automated review unavailable:', review.reason);
+      assessment = {
+        automated_review: 'unavailable',
+        quality_score: null,
+        factual_flags: [],
+        recommendation: 'review',
+        rejection_reason: '',
+        editorial_notes: `Automated editorial review was unavailable (${review.reason}). This article has no quality score or fact-check flags and needs a full human read.`,
+      };
+      // Reaching the review limit is expected, not a fault.
+      if (!reviewLimitReached) problems.push(`automated review did not run (${review.reason})`);
+    }
+    assessment.review_count = priorReviews + (reviewLimitReached ? 0 : 1);
+
+    // Track record: published articles by this writer that a human approved (not auto-published).
+    let humanApprovedByWriter = 0;
+    if (article.author_id) {
+      const { data: published } = await supabase
+        .from('articles')
+        .select('id, moderation_score')
+        .eq('author_id', article.author_id)
+        .eq('status', 'published');
+      humanApprovedByWriter = (published || []).filter(
+        (a) => (a.moderation_score as { auto_published?: unknown } | null)?.auto_published !== true,
+      ).length;
+    }
+
+    const decision = decideReviewOutcome({
+      review,
+      moderationPassed: !moderation.unavailable,
+      humanApprovedByWriter,
+    });
+    assessment.decision = decision.action;
+    assessment.decision_reason = decision.reason;
+
+    if (problems.length > 0) {
+      await notifyAdminReviewProblems({ title, slug, problems });
+    }
+
+    if (decision.action === 'auto_publish') {
+      const now = new Date();
+      assessment.auto_published = true;
+      assessment.auto_published_at = now.toISOString();
+      const { data: published, error } = await supabase
+        .from('articles')
+        .update({
+          status: 'published',
+          published_at: now.toISOString(),
+          // Same early-access window the normal publish path applies.
+          publish_at: new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+          moderation_score: assessment,
+        })
+        .eq('id', article_id)
+        .in('status', REVIEWABLE_STATUSES)
+        .select('id');
+      if (error || !published || published.length === 0) {
+        console.error('[articles/review] auto-publish failed:', error?.message || 'article no longer awaiting review');
+        return NextResponse.json({ error: error?.message || 'This article is no longer awaiting review.' }, { status: error ? 400 : 409 });
+      }
+
+      await sendOutcomeEmail({ to: getAuthorEmail(article), outcome: 'published', title, slug });
+      await triggerRevalidate(req, slug);
+
+      return NextResponse.json({
+        ok: true,
+        outcome: 'published' satisfies ReviewOutcome,
+        message: `Your article "${title}" has been published.`,
+        slug,
+      });
+    }
+
+    // Everything the automation is unsure of, or could not check, waits for the owner.
+    if (decision.action === 'to_human') {
       const { error } = await supabase
         .from('articles')
         .update({
@@ -189,12 +272,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
-      const { error: mqErr } = await supabase
-        .from('moderation_queue')
-        .insert({ article_id, status: 'pending', ai_assessment: assessment });
-      if (mqErr) {
-        console.error('[articles/review] moderation_queue insert skipped:', mqErr.message);
-      }
+      // The assessment, decision and reasons are saved on the article itself (moderation_score).
+      // moderation_queue has no article columns, so writing to it here always failed and was ignored.
 
       await sendOutcomeEmail({
         to: getAuthorEmail(article),
@@ -208,10 +287,11 @@ export async function POST(req: NextRequest) {
         outcome: 'pending' satisfies ReviewOutcome,
         message: `Your article "${title}" is under editorial review.`,
         slug,
-        assessment,
       });
     }
 
+    // auto_reject: score below the threshold, with a real review behind it.
+    const recommendation = String(assessment.recommendation || '').toLowerCase();
     const rejectionReason =
       typeof assessment.rejection_reason === 'string' && assessment.rejection_reason.trim()
         ? assessment.rejection_reason.trim()
@@ -299,6 +379,25 @@ async function applyRejection(args: {
   });
 }
 
+// Tells the owner a check could not run, so an outage (a retired model, a revoked key, a rate
+// limit) is noticed on the first affected article instead of months later. The article is
+// never lost: it waits in the editor queue and the same reasons are saved with it.
+async function notifyAdminReviewProblems(args: { title: string; slug: string; problems: string[] }) {
+  try {
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim() || 'info@groundviewnews.com';
+    const items = args.problems.map((p) => `<li>${escapeHtml(p)}</li>`).join('');
+    await sendEmail(
+      adminEmail,
+      `An automated check did not run: ${args.title}`,
+      emailShell(`<p>The article <strong>${escapeHtml(args.title)}</strong> (${escapeHtml(args.slug)}) was not fully checked automatically:</p>
+<ul>${items}</ul>
+<p>It is in your editor queue and needs a full human read. It was not auto-published. Review model in use: ${escapeHtml(ARTICLE_REVIEW_MODEL)}.</p>`),
+    );
+  } catch (e) {
+    console.error('[articles/review] admin alert failed:', e);
+  }
+}
+
 async function sendOutcomeEmail(args: {
   to?: string;
   outcome: ReviewOutcome;
@@ -342,11 +441,11 @@ ${args.notes ? `<p><strong>Editorial notes:</strong> ${escapeHtml(args.notes)}</
   );
 }
 
-async function runOpenAiModeration(text: string): Promise<{ flagged: boolean; reason: string }> {
+async function runOpenAiModeration(text: string): Promise<{ flagged: boolean; reason: string; unavailable?: string }> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
-    console.error('[articles/review] OPENAI_API_KEY missing — skipping moderation');
-    return { flagged: false, reason: '' };
+    console.error('[articles/review] OPENAI_API_KEY missing — moderation did not run');
+    return { flagged: false, reason: '', unavailable: 'OPENAI_API_KEY is not set' };
   }
 
   try {
@@ -365,7 +464,7 @@ async function runOpenAiModeration(text: string): Promise<{ flagged: boolean; re
     if (!res.ok) {
       const t = await res.text().catch(() => '');
       console.error('[articles/review] OpenAI moderation HTTP error:', res.status, t);
-      return { flagged: false, reason: '' };
+      return { flagged: false, reason: '', unavailable: `OpenAI returned HTTP ${res.status}` };
     }
 
     const data = (await res.json().catch((e: unknown) => {
@@ -374,7 +473,7 @@ async function runOpenAiModeration(text: string): Promise<{ flagged: boolean; re
     })) as { results?: { categories?: Record<string, boolean> }[] } | null;
 
     const result = data?.results?.[0];
-    if (!result) return { flagged: false, reason: '' };
+    if (!result) return { flagged: false, reason: '', unavailable: 'OpenAI returned no usable result' };
 
     const categories = result.categories || {};
     const flagged =
@@ -397,102 +496,7 @@ async function runOpenAiModeration(text: string): Promise<{ flagged: boolean; re
     return { flagged: true, reason: `Content moderation flagged: ${triggered.join(', ')}` };
   } catch (e) {
     console.error('[articles/review] OpenAI moderation request failed:', e);
-    return { flagged: false, reason: '' };
-  }
-}
-
-const CLAUDE_FAIL_OPEN = {
-  quality_score: 75,
-  factual_flags: [] as string[],
-  editorial_notes: 'Automated editorial scoring unavailable — article approved.',
-  recommendation: 'approve',
-  rejection_reason: '',
-};
-
-async function runClaudeQualityReview(input: { title: string; category: string; bodyText: string }) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.error('[articles/review] ANTHROPIC_API_KEY missing — using fail-open approve score');
-    return CLAUDE_FAIL_OPEN;
-  }
-
-  const systemPrompt = `You are an editorial quality reviewer for a serious global news commentary publication. Review the following article and return a JSON object with these fields:
-- quality_score: integer 0-100 (writing quality, clarity, structure, argument strength)
-- factual_flags: array of strings (specific claims that should be fact-checked before publishing)
-- editorial_notes: string (brief editorial feedback for the journalist)
-- recommendation: one of: approve, review, reject
-- rejection_reason: string (only if recommendation is reject)
-
-Score above 70 = approve. Score 50-70 = review (needs human check). Score below 50 = reject.
-
-Return ONLY valid JSON.`;
-
-  try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 800,
-        system: systemPrompt,
-        messages: [
-          {
-            role: 'user',
-            content: `Title: ${input.title}\nCategory: ${input.category}\n\nArticle:\n${input.bodyText}`,
-          },
-        ],
-      }),
-    });
-
-    if (!res.ok) {
-      const t = await res.text().catch(() => '');
-      console.error('[articles/review] Claude HTTP error:', res.status, t);
-      return CLAUDE_FAIL_OPEN;
-    }
-
-    const data = (await res.json().catch((e: unknown) => {
-      console.error('[articles/review] Claude JSON parse failed:', String(e));
-      return null;
-    })) as { content?: { type?: string; text?: string }[] } | null;
-
-    const text = data?.content?.find((c: { type?: string }) => c?.type === 'text')?.text;
-    if (typeof text !== 'string') {
-      console.error('[articles/review] Claude response missing text block');
-      return CLAUDE_FAIL_OPEN;
-    }
-
-    const parsed = safeJsonParse(text);
-    if (!parsed) {
-      console.error('[articles/review] Claude response was not valid JSON');
-      return CLAUDE_FAIL_OPEN;
-    }
-
-    return parsed;
-  } catch (e) {
-    console.error('[articles/review] Claude request failed:', e);
-    return CLAUDE_FAIL_OPEN;
-  }
-}
-
-function safeJsonParse(text: string): Record<string, unknown> | null {
-  const trimmed = text.trim();
-  try {
-    return JSON.parse(trimmed) as Record<string, unknown>;
-  } catch {
-    const start = trimmed.indexOf('{');
-    const end = trimmed.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      try {
-        return JSON.parse(trimmed.slice(start, end + 1)) as Record<string, unknown>;
-      } catch {
-        return null;
-      }
-    }
-    return null;
+    return { flagged: false, reason: '', unavailable: 'the request to OpenAI failed' };
   }
 }
 

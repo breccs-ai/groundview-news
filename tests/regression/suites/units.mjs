@@ -167,6 +167,75 @@ export default async function run() {
     assert(artDesc.articleDescription({ excerpt: '', subtitle: '', body: { markdown: '# Only a heading' } }) === '');
   });
 
+  // ---- AI models in use
+  await test('no code calls a retired Claude model, and the article review uses a current one', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
+    const retired = /claude-sonnet-4-20250514|claude-opus-4-20250514|claude-opus-4-1-20250805|claude-3-[a-z0-9.-]+|claude-2(\.\d)?\b|claude-instant/;
+    const hits = [];
+    const walk = (dir) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (['node_modules', '.next', '.git', 'tests', 'results'].includes(e.name)) continue;
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(ts|tsx|js|mjs|cjs|json|sql)$/.test(e.name) && !/package-lock/.test(e.name)) {
+          const m = fs.readFileSync(p, 'utf8').match(retired);
+          if (m) hits.push(path.relative(root, p) + ' -> ' + m[0]);
+        }
+      }
+    };
+    for (const d of ['app', 'lib', 'components', 'supabase']) if (fs.existsSync(path.join(root, d))) walk(path.join(root, d));
+    assert(hits.length === 0, 'retired model referenced: ' + hits.join('; '));
+    const review = load('@/lib/article-review-ai');
+    assert(review.ARTICLE_REVIEW_MODEL === 'claude-sonnet-5-5' || process.env.ANTHROPIC_REVIEW_MODEL, 'unexpected review model ' + review.ARTICLE_REVIEW_MODEL);
+  });
+  await test('article review: without an API key it reports "unavailable" with a reason instead of inventing a score', async () => {
+    const saved = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    try {
+      const review = load('@/lib/article-review-ai');
+      const r = await review.runClaudeQualityReview({ title: 'T', category: 'world-politics', bodyText: 'x' });
+      assert(r.status === 'unavailable' && /ANTHROPIC_API_KEY/.test(r.reason) && !('assessment' in r), JSON.stringify(r));
+    } finally { if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved; }
+  });
+
+  const policy = load('@/lib/article-review-policy');
+  const okReview = (score, recommendation = 'approve') => ({ status: 'ok', model: 'm', usage: { input_tokens: 1, output_tokens: 1 }, assessment: { quality_score: score, factual_flags: [], editorial_notes: '', recommendation, rejection_reason: '' } });
+  await test('review tiers: auto-publish only for a clearly positive review from a trusted writer; everything unsure goes to the owner', () => {
+    const d = (over) => policy.decideReviewOutcome({ review: okReview(85), moderationPassed: true, humanApprovedByWriter: 2, ...over });
+    assert(d({}).action === 'auto_publish', 'score 85, trusted writer should auto-publish');
+    assert(d({ review: okReview(80) }).action === 'auto_publish', 'exactly 80 qualifies');
+    assert(d({ review: okReview(79) }).action === 'to_human', 'score 79 goes to the owner');
+    assert(d({ review: okReview(90, 'review') }).action === 'to_human', 'a "review" recommendation goes to the owner');
+    assert(d({ humanApprovedByWriter: 1 }).action === 'to_human', 'a writer with one approved article is not yet trusted');
+    assert(d({ humanApprovedByWriter: 0 }).action === 'to_human', 'a new writer always goes to the owner');
+    assert(d({ moderationPassed: false }).action === 'to_human', 'unchecked moderation never auto-publishes');
+    assert(d({ review: okReview(50) }).action === 'to_human' && d({ review: okReview(60) }).action === 'to_human', '50 to 79 goes to the owner');
+    assert(d({ review: okReview(49) }).action === 'auto_reject' && d({ review: okReview(0) }).action === 'auto_reject', 'below 50 is rejected with the reviewer notes');
+    assert(/below 80/.test(d({ review: okReview(72) }).reason), 'reason explains why: ' + d({ review: okReview(72) }).reason);
+  });
+  await test('review tiers: an unavailable, declined or cut-off review NEVER rejects an article and never auto-publishes', () => {
+    for (const reason of ['the model declined to review this article (category: cyber)', 'model "x" was not found (retired or misspelled)', 'the review was cut off before it finished (max_tokens)', 'rate limited by the Anthropic API']) {
+      const r = policy.decideReviewOutcome({ review: { status: 'unavailable', reason }, moderationPassed: true, humanApprovedByWriter: 10 });
+      assert(r.action === 'to_human' && r.reason.includes(reason), `${reason} -> ${r.action}`);
+    }
+  });
+  await test('review policy numbers are the agreed ones (80 / 50 / 2 articles / 3 paid reviews)', () => {
+    const p = policy.REVIEW_POLICY;
+    assert(p.autoPublishMinScore === 80 && p.autoRejectBelowScore === 50 && p.trustedWriterMinArticles === 2 && p.maxAutomatedReviewsPerArticle === 3, JSON.stringify(p));
+  });
+  const actTok = load('@/lib/article-action-tokens');
+  await test('unpublish links: signed per article, tampering and other articles fail, link points at the confirm page', () => {
+    const link = new URL(actTok.articleUnpublishLink('11111111-1111-1111-1111-111111111111'));
+    const id = link.searchParams.get('id'), token = link.searchParams.get('token');
+    assert(link.pathname === '/api/article-moderation/unpublish' && id === '11111111-1111-1111-1111-111111111111');
+    assert(actTok.verifyArticleUnpublishToken(id, token), 'own token should verify');
+    assert(!actTok.verifyArticleUnpublishToken('22222222-2222-2222-2222-222222222222', token), 'token worked for another article');
+    assert(!actTok.verifyArticleUnpublishToken(id, token.slice(0, -1) + (token.endsWith('0') ? '1' : '0')), 'tampered token verified');
+    assert(!actTok.verifyArticleUnpublishToken(id, ''), 'empty token verified');
+  });
+
   // ---- Editorial routing
   const ed = load('@/lib/editorial-category');
   await test('editorial routing: sensitive categories need a human, others do not', () => {
