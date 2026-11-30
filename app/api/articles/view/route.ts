@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { classifyReferrer } from '@/lib/referrer-source';
+import { isLikelyBot } from '@/lib/bot-detection';
 
 function getServiceSupabase() {
   return createClient(
@@ -29,6 +30,11 @@ export async function POST(req: NextRequest) {
 
   if (!body.article_id) {
     return NextResponse.json({ error: 'Missing article_id' }, { status: 400 });
+  }
+
+  // Crawlers, link previews and scripts are not readers: do not record them.
+  if (isLikelyBot(req.headers.get('user-agent'))) {
+    return NextResponse.json({ ok: true, engagement_score: 0, recorded: false });
   }
 
   const time = clampNum(body.time_on_page_seconds, 0, 60 * 60);

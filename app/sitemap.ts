@@ -15,6 +15,7 @@ const STATIC_PAGES: { path: string; changeFrequency: MetadataRoute.Sitemap[numbe
   { path: '/write-for-us', changeFrequency: 'monthly', priority: 0.5 },
   { path: '/subscribe', changeFrequency: 'monthly', priority: 0.5 },
   { path: '/editorial-policy', changeFrequency: 'yearly', priority: 0.3 },
+  { path: '/contributor-terms', changeFrequency: 'yearly', priority: 0.2 },
   { path: '/disclosure', changeFrequency: 'yearly', priority: 0.3 },
   { path: '/disclaimer', changeFrequency: 'yearly', priority: 0.2 },
   { path: '/privacy-policy', changeFrequency: 'yearly', priority: 0.2 },

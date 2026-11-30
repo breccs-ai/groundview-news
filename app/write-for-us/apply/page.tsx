@@ -54,6 +54,7 @@ type FormState = {
   categories: CategoryOption[];
   how_heard_about: string;
   website: string;
+  accept_terms: boolean;
 };
 
 const DEFAULT_DIAL = '44'; // United Kingdom default; updates when user picks country
@@ -71,6 +72,7 @@ export default function WriterApplyPage() {
     categories: [],
     how_heard_about: '',
     website: '',
+    accept_terms: false,
   });
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
@@ -136,6 +138,11 @@ export default function WriterApplyPage() {
       setStatus('error');
       return;
     }
+    if (!form.accept_terms) {
+      setErrorMsg('Please read and accept the Contributor Terms to apply.');
+      setStatus('error');
+      return;
+    }
 
     setStatus('loading');
 
@@ -159,6 +166,7 @@ export default function WriterApplyPage() {
         categories: form.categories,
         how_heard_about: form.how_heard_about || null,
         website: form.website,
+        accept_terms: form.accept_terms,
       }),
     });
     const body = await res.json().catch(() => ({}));
@@ -418,6 +426,31 @@ export default function WriterApplyPage() {
                 ))}
               </select>
             </Field>
+
+            <label className="flex items-start gap-3 text-sm text-gray-800 leading-relaxed cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.accept_terms}
+                onChange={(e) => setField('accept_terms', e.target.checked)}
+                className="mt-1 accent-blue-800"
+                required
+              />
+              <span>
+                I have read and accept the{' '}
+                <Link href="/contributor-terms" target="_blank" className="text-blue-800 underline">
+                  Contributor Terms
+                </Link>
+                , the{' '}
+                <Link href="/editorial-policy" target="_blank" className="text-blue-800 underline">
+                  Editorial Policy
+                </Link>{' '}
+                and the{' '}
+                <Link href="/privacy-policy" target="_blank" className="text-blue-800 underline">
+                  Privacy Policy
+                </Link>
+                . *
+              </span>
+            </label>
 
             {status === 'error' && errorMsg && (
               <p className="text-sm text-red-600">{errorMsg}</p>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { classifyReferrer } from '@/lib/referrer-source';
+import { isLikelyBot } from '@/lib/bot-detection';
 import { getServiceSupabase } from '@/lib/supabase-service';
 import {
   fetchArticleMetrics,
@@ -54,6 +55,11 @@ export async function POST(
     typeof body.session_id === 'string' && body.session_id.trim()
       ? body.session_id.trim().slice(0, 128)
       : `anon_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+
+  // Crawlers, link previews and scripts are not readers: do not count them (the writers' pool is shared by views).
+  if (isLikelyBot(req.headers.get('user-agent'))) {
+    return NextResponse.json({ ok: true, views: Number(art.views) || 0, recorded: false });
+  }
 
   const alreadyViewed = await hasSessionView(supabase, art.id, sessionId);
   if (alreadyViewed) {

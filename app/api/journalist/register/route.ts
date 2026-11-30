@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { validateWriterApplicationContent } from '@/lib/writer-application-validation';
 import { enforceWriterApplicationRateLimit } from '@/lib/writer-application-rate-limit';
 import { assignAndNotifyJournalistApplication, notifyOwnerOfApplication } from '@/lib/journalist-approval-workflow';
+import { CONTRIBUTOR_TERMS_VERSION } from '@/lib/contributor-terms';
 
 function getServiceSupabase() {
   return createClient(
@@ -14,14 +15,13 @@ function getServiceSupabase() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { id, email, full_name, pen_name, bio, expertise, website } = body as {
-      id?: string;
-      email?: string;
+    const { full_name, pen_name, bio, expertise, website, accept_terms } = body as {
       full_name?: string;
       pen_name?: string;
       bio?: string;
       expertise?: string[];
       website?: string;
+      accept_terms?: boolean;
     };
 
     // Honeypot: silently accept and discard bot submissions before any database work.
@@ -29,8 +29,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, existing: false });
     }
 
-    if (!id || !email) {
-      return NextResponse.json({ error: 'Missing required fields.' }, { status: 400 });
+    // The applicant proves who they are with their sign-in token. The account id and address come from that
+    // token, never from the request body: before this check anyone who knew a person's id and email could
+    // rewrite that person's profile or apply in their name.
+    const supabase = getServiceSupabase();
+    const authHeader = req.headers.get('authorization') || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return NextResponse.json({ error: 'Please sign in to apply.' }, { status: 401 });
+    }
+    const { data: tokenData, error: tokenErr } = await supabase.auth.getUser(token);
+    const authUser = tokenData?.user;
+    if (tokenErr || !authUser) {
+      return NextResponse.json({ error: 'Your sign-in expired. Please sign in again.' }, { status: 401 });
+    }
+    const verifiedEmail = String(authUser.email || '').trim().toLowerCase();
+    if (!verifiedEmail || !authUser.email_confirmed_at) {
+      return NextResponse.json({ error: 'Please confirm your email address before applying.' }, { status: 403 });
+    }
+    const id = authUser.id;
+    const email = verifiedEmail;
+
+    if (accept_terms !== true) {
+      return NextResponse.json({ error: 'Please read and accept the Contributor Terms to apply.' }, { status: 400 });
     }
 
     if (!full_name || !pen_name || !bio) {
@@ -53,10 +74,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: contentValidation.error }, { status: 400 });
     }
 
-    const supabase = getServiceSupabase();
     const rateLimitResponse = await enforceWriterApplicationRateLimit(req, supabase);
     if (rateLimitResponse) return rateLimitResponse;
-    const emailNorm = String(email).trim().toLowerCase();
+    const emailNorm = email;
+
+    try {
+      const meta = (authUser.user_metadata || {}) as Record<string, unknown>;
+      await supabase.auth.admin.updateUserById(id, {
+        user_metadata: { ...meta, contributor_terms: { version: CONTRIBUTOR_TERMS_VERSION, accepted_at: new Date().toISOString() } },
+      });
+    } catch (e) {
+      console.error('[journalist/register] could not record terms acceptance', e instanceof Error ? e.message : e);
+    }
 
     const { data: existing } = await supabase
       .from('profiles')

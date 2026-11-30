@@ -11,6 +11,7 @@ import { assignAndNotifyJournalistApplication, notifyOwnerOfApplication } from '
 import { notifyOps } from '@/lib/ops-notifications';
 import { escapeHtml } from '@/lib/email-branding';
 import { checkGoogleSignIn } from '@/lib/google-signin';
+import { CONTRIBUTOR_TERMS_VERSION } from '@/lib/contributor-terms';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,6 +34,7 @@ type ApplyBody = {
   categories?: string[];
   how_heard_about?: string | null;
   website?: string;
+  accept_terms?: boolean;
 };
 
 export async function POST(req: NextRequest) {
@@ -48,6 +50,14 @@ export async function POST(req: NextRequest) {
   if (String(body.website || '').trim()) {
     return NextResponse.json({ ok: true });
   }
+
+  if (body.accept_terms !== true) {
+    return NextResponse.json(
+      { error: 'Please read and accept the Contributor Terms to apply.' },
+      { status: 400 }
+    );
+  }
+  const termsAcceptance = { version: CONTRIBUTOR_TERMS_VERSION, accepted_at: new Date().toISOString() };
 
   const supabase = getServiceSupabase();
   if (!supabase) {
@@ -137,7 +147,7 @@ export async function POST(req: NextRequest) {
       email,
       password,
       email_confirm: true,
-      user_metadata: { full_name, pen_name, source: 'writer_application' },
+      user_metadata: { full_name, pen_name, source: 'writer_application', contributor_terms: termsAcceptance },
     });
     if (created.error || !created.data.user) {
       const msg = created.error?.message || '';
@@ -156,6 +166,17 @@ export async function POST(req: NextRequest) {
       );
     }
     userId = created.data.user.id;
+  } else {
+    // Signed-in or returning applicant: keep a record of what they accepted and when, next to their account.
+    try {
+      const { data: existingUser } = await supabase.auth.admin.getUserById(userId);
+      const meta = (existingUser?.user?.user_metadata || {}) as Record<string, unknown>;
+      await supabase.auth.admin.updateUserById(userId, {
+        user_metadata: { ...meta, contributor_terms: termsAcceptance },
+      });
+    } catch (e) {
+      console.error('[writer/apply] could not record terms acceptance', e instanceof Error ? e.message : e);
+    }
   }
 
   const existingRow = existingProfile as {
@@ -216,7 +237,8 @@ export async function POST(req: NextRequest) {
       `<p><strong>${escapeHtml(full_name)}</strong> (${escapeHtml(email)}) applied to write for Ground View News.</p>
 <p><strong>Pen name:</strong> ${escapeHtml(pen_name)}<br/>
 <strong>Country:</strong> ${escapeHtml(country)}<br/>
-<strong>Categories:</strong> ${escapeHtml(categories.join(', '))}</p>`
+<strong>Categories:</strong> ${escapeHtml(categories.join(', '))}<br/>
+<strong>Accepted Contributor Terms:</strong> version ${escapeHtml(termsAcceptance.version)}, ${escapeHtml(termsAcceptance.accepted_at)}</p>`
     );
     await assignAndNotifyJournalistApplication(supabase, applicant);
   }

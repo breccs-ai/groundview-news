@@ -594,6 +594,41 @@ export default async function run() {
     assert(!/<img src=x/i.test(html) && /nothing was changed/i.test(html) && /Act today/.test(html));
     assert(/all clear/i.test(mon.misuseAlertSubject([], true)) && /1 to act on today/.test(mon.misuseAlertSubject([{ severity: 'high', code: 'x', title: 't', detail: 'd' }], false)));
   });
+  // ---- Bot filtering for ad and article counts, and the Contributor Terms
+  const botd = load('@/lib/bot-detection');
+  await test('bot filter: crawlers, previews, scripts and headless browsers are not counted; real phones and browsers are', () => {
+    const bots = [
+      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+      'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.1; +https://openai.com/gptbot)',
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36',
+      'curl/8.4.0', 'python-requests/2.31.0', 'Go-http-client/2.0', 'node-fetch/1.0 (+https://github.com/bitinn/node-fetch)',
+      'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'WhatsApp/2.23.20 A',
+      'Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)', 'Mozilla/5.0 Chrome-Lighthouse', 'Vercel-Screenshot/1.0 xx', '', undefined, 'x',
+    ];
+    for (const ua of bots) assert(botd.isLikelyBot(ua), 'not caught: ' + String(ua));
+    const people = [
+      'Mozilla/5.0 (Linux; Android 13; SM-A135F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
+      'Mozilla/5.0 (Linux; Android 11; CUBOT P40) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36',
+      'Mozilla/5.0 (Linux; Android 12; TECNO KG5k) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0.0.0 Mobile Safari/537.36 OPR/76.0.0.0',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15',
+    ];
+    for (const ua of people) assert(!botd.isLikelyBot(ua), 'real browser wrongly blocked: ' + ua);
+  });
+  await test('bot filter: the article slug is read from the page path, and nothing else is accepted', () => {
+    assert(botd.articleSlugFromPath('/articles/some-slug') === 'some-slug');
+    assert(botd.articleSlugFromPath('/article/some-slug/') === 'some-slug');
+    assert(botd.articleSlugFromPath('/articles/some-slug?utm=1') === 'some-slug');
+    for (const bad of ['/', '/category/africa', '/articles/', '/articles/../x', 'https://evil.example/articles/x', null, 42]) assert(botd.articleSlugFromPath(bad) === null, 'accepted: ' + bad);
+  });
+  const cterms = load('@/lib/contributor-terms');
+  await test('contributor terms: say what the platform really does (30% pool, 30-day hold, £50 minimum, bank transfer, England and Wales)', () => {
+    const text = cterms.CONTRIBUTOR_TERMS_SECTIONS.map((s) => s.title + ' ' + s.body.join(' ')).join(' ');
+    for (const needle of ['30%', '30 days', '£50', 'bank transfer', 'England and Wales', 'AI tools', 'non-exclusive']) assert(text.includes(needle), 'missing: ' + needle);
+    assert(/nothing is paid/.test(text) && /do not promise any minimum income/.test(text), 'must not promise income');
+    assert(cterms.CONTRIBUTOR_MINIMUM_PAYMENT_GBP === 50 && /^\d{4}-\d{2}-\d{2}$/.test(cterms.CONTRIBUTOR_TERMS_VERSION));
+  });
   await test('article sanitizer: strips code, frames, forms, styles and script links; keeps normal writing, links and cite', async () => {
     const React = (await import('react')).default;
     const { renderToString } = await import('react-dom/server');

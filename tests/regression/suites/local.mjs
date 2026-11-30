@@ -425,7 +425,7 @@ export default async function run() {
   // ---------- Writer application: signed-in applicants (for example with Google) and the profile-overwrite fix
   {
     const applyPrefix = 'zz-apply-' + Date.now();
-    const applyBody = (over = {}) => ({ full_name: 'Zed Applicant', pen_name: 'Z. Applicant', phone: '+44 7000000000', country: 'United Kingdom', bio: 'I write about trade policy and regional politics in southern Africa.', categories: ['World Politics'], ...over });
+    const applyBody = (over = {}) => ({ full_name: 'Zed Applicant', pen_name: 'Z. Applicant', phone: '+44 7000000000', country: 'United Kingdom', bio: 'I write about trade policy and regional politics in southern Africa.', categories: ['World Politics'], accept_terms: true, ...over });
     const applyPost = (body, token, n) => fetch(BASE + '/api/writer/apply', { method: 'POST', headers: { ...JSON_H, 'x-real-ip': '10.' + RUN + '.' + n + '.9', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
     const mkUser = async (tag) => {
       const email = `${applyPrefix}-${tag}@example.com`;
@@ -446,6 +446,31 @@ export default async function run() {
         assert(p.subscription_status === 'pending_approval' && p.role === 'journalist', 'a new applicant must wait for approval: ' + JSON.stringify(p));
         const none = await applyPost(applyBody({ email: 'x@example.com' }), null, 2);
         assert(none.status === 400, 'an anonymous applicant still needs a password, got ' + none.status);
+      });
+      await test('writer application: the Contributor Terms must be accepted, and the acceptance is recorded with the account', async () => {
+        const u = await mkUser('terms');
+        const refused = await applyPost(applyBody({ accept_terms: false }), u.token, 6);
+        assert(refused.status === 400, 'an application without accepting the terms must be refused, got ' + refused.status);
+        const missing = await applyPost(applyBody({ accept_terms: undefined }), u.token, 7);
+        assert(missing.status === 400, 'a missing acceptance must be refused, got ' + missing.status);
+        const ok = await applyPost(applyBody(), u.token, 8);
+        assert(ok.status === 200, 'HTTP ' + ok.status + ' ' + (await ok.text()));
+        const got = await sb.auth.admin.getUserById(u.id);
+        const rec = got.data.user.user_metadata && got.data.user.user_metadata.contributor_terms;
+        assert(rec && rec.version && rec.accepted_at, 'the acceptance was not recorded: ' + JSON.stringify(rec));
+      });
+      await test('old register route: a request that only names an id and email (no sign-in) can no longer rewrite or create a profile', async () => {
+        const u = await mkUser('legacy');
+        await sb.from('profiles').insert({ id: u.id, email: u.email, full_name: 'Legacy Original', role: 'advertiser', subscription_status: 'inactive', subscription_tier: 'free', application_status: 'pending_approval' });
+        const body = { id: u.id, email: u.email, full_name: 'Hijacked Name', pen_name: 'Hijack', bio: 'I write about trade policy and regional politics in southern Africa.', expertise: ['World Politics'], accept_terms: true };
+        const anon = await fetch(BASE + '/api/journalist/register', { method: 'POST', headers: { ...JSON_H, 'x-real-ip': '10.' + RUN + '.20.9' }, body: JSON.stringify(body) });
+        assert(anon.status === 401, 'no sign-in must be refused, got ' + anon.status);
+        const junk = await fetch(BASE + '/api/journalist/register', { method: 'POST', headers: { ...JSON_H, Authorization: 'Bearer not-a-real-token', 'x-real-ip': '10.' + RUN + '.21.9' }, body: JSON.stringify(body) });
+        assert(junk.status === 401, 'a fake token must be refused, got ' + junk.status);
+        const { data: p } = await sb.from('profiles').select('full_name,role').eq('id', u.id).single();
+        assert(p.full_name === 'Legacy Original' && p.role === 'advertiser', 'the profile was changed without a valid sign-in: ' + JSON.stringify(p));
+        const noTerms = await fetch(BASE + '/api/journalist/register', { method: 'POST', headers: { ...JSON_H, Authorization: 'Bearer ' + u.token, 'x-real-ip': '10.' + RUN + '.22.9' }, body: JSON.stringify({ ...body, accept_terms: false }) });
+        assert(noTerms.status === 400, 'terms must be accepted, got ' + noTerms.status);
       });
       await test('writer application: an existing profile cannot be overwritten by someone who only knows the email address', async () => {
         const u = await mkUser('victim');
