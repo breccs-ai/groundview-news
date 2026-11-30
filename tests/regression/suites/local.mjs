@@ -501,6 +501,54 @@ export default async function run() {
     }
   }
 
+  // ---------- Notice about accounts that never got a profile: delete / keep links and the daily clean-up
+  {
+    const ucPrefix = 'zz-unclaimed-' + Date.now();
+    const ucToken = (action, id) => createHmac('sha256', UNSUB_SECRET).update('unclaimed:' + action + ':' + id).digest('hex');
+    const ucPost = (u, a, t) => fetch(BASE + '/api/account-notice', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ u, a, t }).toString() });
+    const mk = async (tag) => {
+      const c = await sb.auth.admin.createUser({ email: `${ucPrefix}-${tag}@example.com`, password: 'Zz-' + Math.random().toString(36).slice(2) + 'Aa1!', email_confirm: true });
+      assert(!c.error, 'could not create the test account');
+      return c.data.user.id;
+    };
+    const exists = async (id) => Boolean((await sb.auth.admin.getUserById(id)).data.user);
+    try {
+      await test('unclaimed account links: a wrong, swapped or foreign token changes nothing; the right one deletes only an account with no profile', async () => {
+        const a = await mk('a'), b = await mk('b');
+        const bad = await ucPost(a, 'delete', 'f'.repeat(64));
+        assert(bad.status === 303 && /done=invalid/.test(bad.headers.get('location') || ''), 'a wrong token must be refused: ' + bad.status);
+        await ucPost(a, 'delete', ucToken('keep', a));
+        await ucPost(a, 'delete', ucToken('delete', b));
+        assert(await exists(a), 'a swapped or foreign token must not delete');
+        const ins = await sb.from('profiles').insert({ id: b, email: `${ucPrefix}-b@example.com`, full_name: 'Real Person', role: 'advertiser', subscription_status: 'inactive', subscription_tier: 'free', application_status: 'pending_approval' });
+        assert(!ins.error, 'could not create the test profile: ' + (ins.error && ins.error.message));
+        const inUse = await ucPost(b, 'delete', ucToken('delete', b));
+        assert(/done=in-use/.test(inUse.headers.get('location') || '') && await exists(b), 'an account with a profile must never be deleted this way');
+        const ok = await ucPost(a, 'delete', ucToken('delete', a));
+        assert(/done=deleted/.test(ok.headers.get('location') || '') && !(await exists(a)), 'the right token should delete an account that has no profile');
+      });
+      await test('unclaimed account links: "keep" records the answer and the daily clean-up then leaves the account alone', async () => {
+        const c = await mk('c');
+        const kept = await ucPost(c, 'keep', ucToken('keep', c));
+        assert(/done=kept/.test(kept.headers.get('location') || ''), 'keep should succeed');
+        const meta = (await sb.auth.admin.getUserById(c)).data.user.user_metadata || {};
+        assert(meta.unclaimed_notice && meta.unclaimed_notice.responded_at, 'the answer was not recorded: ' + JSON.stringify(meta));
+        const get = await fetch(BASE + '/account-notice?u=' + c + '&a=delete&t=' + ucToken('delete', c));
+        assert(get.status === 200 && (await exists(c)), 'opening the link page must not delete anything (mail scanners open every link)');
+        const dry = await (await fetch(BASE + '/api/cron/purge-unclaimed-accounts?dry_run=1')).json();
+        assert(dry.ok === true && dry.dry_run === true, 'dry run should answer: ' + JSON.stringify(dry));
+      });
+    } finally {
+      const list = await sb.auth.admin.listUsers({ perPage: 1000 });
+      for (const u of (list.data && list.data.users) || []) {
+        if ((u.email || '').startsWith(ucPrefix)) {
+          await sb.from('profiles').delete().eq('id', u.id);
+          await sb.auth.admin.deleteUser(u.id);
+        }
+      }
+    }
+  }
+
   await dropFixtureWriters();
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const fx = ((await sb.auth.admin.listUsers({ perPage: 1000 })).data.users || []).filter((u) => (u.email || '').startsWith('zz-fixture-writer-')).length;

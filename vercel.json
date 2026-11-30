@@ -13,6 +13,7 @@
     { "path": "/api/cron/misuse-monitor", "schedule": "30 7 * * *" },
     { "path": "/api/cron/cold-outreach-send", "schedule": "0 9 * * 1-5" },
     { "path": "/api/cron/purge-unconfirmed-subscribers", "schedule": "0 4 * * *" },
+    { "path": "/api/cron/purge-unclaimed-accounts", "schedule": "15 4 * * *" },
     { "path": "/api/cron/ai-review-daily", "schedule": "0 6 * * *" }
   ]
 }

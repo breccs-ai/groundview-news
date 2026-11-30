@@ -596,6 +596,35 @@ export default async function run() {
   });
   // ---- Bot filtering for ad and article counts, and the Contributor Terms
   const botd = load('@/lib/bot-detection');
+  // ---- Unclaimed accounts: notice, then automatic deletion after 30 days with no response
+  const unc = load('@/lib/unclaimed-accounts');
+  await test('unclaimed accounts: wait 7 days, send one notice, delete 30 days later unless answered; profiles are never touched', () => {
+    const now = new Date('2026-12-31T12:00:00Z');
+    const day = (n) => new Date(now.getTime() - n * 86400000).toISOString();
+    const d = (over) => unc.decideUnclaimed({ hasProfile: false, createdAt: day(60), lastSignInAt: day(60), meta: {}, ...over }, now);
+    assert(d({ hasProfile: true }) === 'skip', 'an account with a profile must never be touched');
+    assert(d({ hasProfile: true, meta: { unclaimed_notice: { sent_at: day(90) } } }) === 'skip', 'a profile always wins');
+    assert(d({ createdAt: day(3) }) === 'wait', 'too new');
+    assert(d({ createdAt: day(8) }) === 'notify', 'older than a week with no profile: notify');
+    assert(d({ meta: { unclaimed_notice: { sent_at: day(10) } } }) === 'wait', '10 days after the notice: wait');
+    assert(d({ meta: { unclaimed_notice: { sent_at: day(29) } } }) === 'wait', '29 days: still wait');
+    assert(d({ meta: { unclaimed_notice: { sent_at: day(31) } } }) === 'delete', '31 days, no response: delete');
+    assert(d({ meta: { unclaimed_notice: { sent_at: day(31) } }, lastSignInAt: day(2) }) === 'responded', 'signing in after the notice is a response');
+    assert(d({ meta: { unclaimed_notice: { sent_at: day(40), responded_at: day(35) } } }) === 'skip', 'a kept account is left alone');
+    assert(d({ createdAt: null }) === 'wait', 'unknown age is never acted on');
+  });
+  await test('unclaimed accounts: links are tied to the account and the action, and the notice is a plain notice, not marketing', () => {
+    const t = unc.noticeToken('user-1', 'delete');
+    assert(unc.verifyNoticeToken('user-1', 'delete', t), 'own token must verify');
+    assert(!unc.verifyNoticeToken('user-1', 'keep', t), 'a delete token must not work as keep');
+    assert(!unc.verifyNoticeToken('user-2', 'delete', t), 'a token must not work for another account');
+    assert(!unc.verifyNoticeToken('user-1', 'delete', 'x'.repeat(64)) && !unc.verifyNoticeToken('user-1', 'purge', t));
+    const html = unc.unclaimedNoticeHtml({ userId: 'user-1', email: '<b>x</b>@example.com', createdAt: '2026-09-02T10:00:00Z', sentAt: new Date('2026-12-01T00:00:00Z') });
+    assert(/Delete this account/.test(html) && /Keep this account/.test(html) && /31 December 2026/.test(html), 'must offer both choices and state the deletion date');
+    assert(!/<b>x<\/b>@example/.test(html), 'the address must be escaped');
+    assert(!/newsletter(?! or)|subscribe now|read, write|share articles|special offer/i.test(html.replace(/It is not a newsletter[^<]*/i, '')), 'no marketing wording');
+    assert(/only message we will send/i.test(html));
+  });
   await test('bot filter: crawlers, previews, scripts and headless browsers are not counted; real phones and browsers are', () => {
     const bots = [
       'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
