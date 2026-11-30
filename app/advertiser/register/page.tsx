@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
+import type { TurnstileInstance } from '@marsidev/react-turnstile';
+import TurnstileWidget, { TURNSTILE_ENABLED, resetTurnstile } from '@/components/TurnstileWidget';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
@@ -9,6 +11,8 @@ import { supabase } from '@/lib/supabase';
 import { CircleCheck } from 'lucide-react';
 
 const RESET_REDIRECT = 'https://groundviewnews.com/advertiser/reset-password';
+// The company details (never the password) are kept in this browser while the person confirms their email.
+const DRAFT_KEY = 'gvn-advertiser-signup-draft';
 const KYC_ACCEPT = 'image/jpeg,image/png,image/webp,application/pdf';
 const KYC_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -65,10 +69,46 @@ function RegisterContent() {
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotStatus, setForgotStatus] = useState<'idle' | 'loading' | 'sent'>('idle');
+  // Cloudflare Turnstile token for the Supabase sign-up / password-reset calls (a token works once).
+  const [captchaToken, setCaptchaToken] = useState<string | undefined>();
+  const captcha = useRef<TurnstileInstance>(null);
+  // Someone already signed in (for example after clicking the confirmation link in their email) only needs to
+  // finish their company details: no password, no second sign-up.
+  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
+  // Set after sign-up when the email has to be confirmed first.
+  const [awaitingEmail, setAwaitingEmail] = useState<string | null>(null);
 
   useEffect(() => {
     if (searchParams.get('step') === '2') setStep(2);
   }, [searchParams]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase.auth.getSession();
+      const email = data.session?.user?.email;
+      if (cancelled || !email) return;
+      setSessionEmail(email);
+      let draft: Record<string, string> = {};
+      try {
+        draft = JSON.parse(window.localStorage.getItem(DRAFT_KEY) || '{}');
+      } catch {
+        /* ignore */
+      }
+      setForm((p) => ({
+        ...p,
+        email,
+        company_name: p.company_name || draft.company_name || '',
+        contact_name: p.contact_name || draft.contact_name || '',
+        phone: p.phone || draft.phone || '',
+        website: p.website || draft.website || '',
+        country: draft.country || p.country,
+      }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (step !== 2) {
@@ -116,63 +156,82 @@ function RegisterContent() {
   const step1Submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (form.password !== form.confirm) {
-      setErrorMsg('Passwords do not match.');
-      setStatus('error');
-      return;
-    }
-    if (form.password.length < 8) {
-      setErrorMsg('Password must be at least 8 characters.');
-      setStatus('error');
-      return;
+    if (!sessionEmail) {
+      if (form.password !== form.confirm) {
+        setErrorMsg('Passwords do not match.');
+        setStatus('error');
+        return;
+      }
+      if (form.password.length < 8) {
+        setErrorMsg('Password must be at least 8 characters.');
+        setStatus('error');
+        return;
+      }
     }
 
     setStatus('loading');
-    const emailTrim = form.email.trim();
+    const emailTrim = (sessionEmail || form.email).trim();
+    let token: string | undefined;
 
-    const signUp = await supabase.auth.signUp({ email: emailTrim, password: form.password });
-    let uid: string | undefined;
-    if (signUp.error) {
-      const em = signUp.error.message.toLowerCase();
-      if (em.includes('already') || em.includes('registered')) {
-        const signedIn = await supabase.auth.signInWithPassword({ email: emailTrim, password: form.password });
-        if (signedIn.error || !signedIn.data.session) {
-          setErrorMsg(signUp.error.message);
-          setStatus('error');
-          return;
-        }
-        uid = signedIn.data.user.id;
-      } else {
-        setErrorMsg(signUp.error.message);
+    if (sessionEmail) {
+      // Already signed in (for example straight after confirming the email): just finish the details.
+      const { data: sess } = await supabase.auth.getSession();
+      token = sess.session?.access_token;
+      if (!token) {
+        setSessionEmail(null);
+        setErrorMsg('Your sign-in expired. Please sign in again to continue.');
         setStatus('error');
         return;
       }
     } else {
-      uid = signUp.data.user?.id;
-    }
-
-    if (!uid) {
-      setErrorMsg('Could not create session.');
-      setStatus('error');
-      return;
+      const redirectParam = searchParams.get('redirect') === 'create-ad' ? '?redirect=create-ad' : '';
+      const signUp = await supabase.auth.signUp({
+        email: emailTrim,
+        password: form.password,
+        options: { captchaToken, emailRedirectTo: `${window.location.origin}/advertiser/register${redirectParam}` },
+      });
+      resetTurnstile(captcha, setCaptchaToken);
+      if (signUp.error) {
+        const em = signUp.error.message.toLowerCase();
+        setErrorMsg(
+          em.includes('already') || em.includes('registered')
+            ? 'An account with this email already exists. Please sign in with it, then come back to this page to finish setting up your advertiser profile.'
+            : signUp.error.message
+        );
+        setStatus('error');
+        return;
+      }
+      token = signUp.data.session?.access_token;
+      if (!token) {
+        // Email confirmation is required: nothing more can be done until they click the link we just sent.
+        try {
+          window.localStorage.setItem(
+            DRAFT_KEY,
+            JSON.stringify({
+              company_name: form.company_name,
+              contact_name: form.contact_name,
+              phone: form.phone,
+              website: form.website,
+              country: form.country,
+            })
+          );
+        } catch {
+          /* storage unavailable: they will simply retype the details */
+        }
+        setAwaitingEmail(emailTrim);
+        setStatus('idle');
+        return;
+      }
     }
 
     const reg = await fetch('/api/advertiser/register', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: uid, email: emailTrim, full_name: form.contact_name }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ full_name: form.contact_name }),
     });
     const regBody = await reg.json().catch(() => ({}));
     if (!reg.ok) {
       setErrorMsg(typeof regBody.error === 'string' ? regBody.error : 'Profile setup failed.');
-      setStatus('error');
-      return;
-    }
-
-    const { data: sess } = await supabase.auth.getSession();
-    const token = sess.session?.access_token;
-    if (!token) {
-      setErrorMsg('Session not ready. Confirm your email if required, then sign in and return to this page.');
       setStatus('error');
       return;
     }
@@ -197,6 +256,11 @@ function RegisterContent() {
     }
 
     setStatus('idle');
+    try {
+      window.localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      /* ignore */
+    }
     if (searchParams.get('redirect') === 'create-ad') {
       window.location.assign('/advertiser/create-ad');
       return;
@@ -274,14 +338,18 @@ function RegisterContent() {
   const passwordsMismatch = form.confirm.length > 0 && form.password !== form.confirm;
   const passwordsMatch =
     form.password.length >= 8 && form.confirm.length >= 8 && form.password === form.confirm;
-  const step1PasswordValid = passwordsMatch;
+  const step1PasswordValid = Boolean(sessionEmail) || passwordsMatch;
+  // With Turnstile switched on, the form cannot be sent until the check has passed (not needed when already signed in).
+  const captchaReady = !TURNSTILE_ENABLED || Boolean(sessionEmail) || Boolean(captchaToken);
 
   const sendForgotReset = async () => {
     if (!forgotEmail.trim()) return;
     setForgotStatus('loading');
     const { error } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim(), {
       redirectTo: RESET_REDIRECT,
+      captchaToken,
     });
+    resetTurnstile(captcha, setCaptchaToken);
     if (error) {
       console.error('[advertiser/register] resetPasswordForEmail', error);
     }
@@ -331,7 +399,25 @@ function RegisterContent() {
             </p>
           )}
 
-          {step === 1 ? (
+          {step === 1 && awaitingEmail ? (
+            <div className="bg-white border border-stone-200 rounded-lg p-6 space-y-4 shadow-sm">
+              <h2 className="text-xl font-bold text-gray-900" style={{ fontFamily: 'Playfair Display, Georgia, serif' }}>
+                Check your email
+              </h2>
+              <p className="text-sm text-gray-700 leading-relaxed">
+                We sent a confirmation link to <strong>{awaitingEmail}</strong>. Open it to confirm your address. It brings you
+                straight back to this page, where you can finish setting up your advertiser account. Your company details are
+                saved in this browser, so you will not need to type them again.
+              </p>
+              <p className="text-sm text-gray-600 leading-relaxed">
+                It can take a few minutes, and it may land in your spam folder. If you already have an account with this
+                address, <Link href="/advertiser/login" className="text-amber-800 underline">sign in</Link> instead.
+              </p>
+              <button type="button" className="text-sm text-amber-900 underline" onClick={() => setAwaitingEmail(null)}>
+                Use a different email address
+              </button>
+            </div>
+          ) : step === 1 ? (
             <form
               onSubmit={(e) => {
                 if (showForgotPassword) {
@@ -352,8 +438,20 @@ function RegisterContent() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Email *</label>
-                <input name="email" type="email" required className="w-full border rounded-md px-3 py-2 text-sm" value={form.email} onChange={handleChange} />
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  readOnly={Boolean(sessionEmail)}
+                  className={`w-full border rounded-md px-3 py-2 text-sm ${sessionEmail ? 'bg-stone-100 text-gray-600' : ''}`}
+                  value={form.email}
+                  onChange={handleChange}
+                />
+                {sessionEmail && (
+                  <p className="mt-1.5 text-xs text-green-700">Your email is confirmed and you are signed in. Just finish the details below.</p>
+                )}
               </div>
+              {!sessionEmail && (<>
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">Password *</label>
                 <input
@@ -398,7 +496,8 @@ function RegisterContent() {
                   </p>
                 )}
               </div>
-              {showForgotPassword && (
+              </>)}
+              {!sessionEmail && showForgotPassword && (
                 <div className="rounded-md border border-amber-200 bg-amber-50/60 p-4 space-y-3">
                   <div className="flex justify-between items-start gap-2">
                     <p className="text-xs font-semibold text-gray-800">Reset your password</p>
@@ -453,13 +552,24 @@ function RegisterContent() {
                   ))}
                 </select>
               </div>
-              {errorMsg && <p className="text-sm text-red-700">{errorMsg}</p>}
+              {!sessionEmail && <TurnstileWidget captchaRef={captcha} onToken={setCaptchaToken} />}
+              {errorMsg && (
+                <p className="text-sm text-red-700">
+                  {errorMsg}
+                  {/already exists/i.test(errorMsg) && (
+                    <>
+                      {' '}
+                      <Link href="/advertiser/login" className="underline">Sign in</Link>
+                    </>
+                  )}
+                </p>
+              )}
               <button
                 type="submit"
-                disabled={status === 'loading' || !step1PasswordValid}
+                disabled={status === 'loading' || !step1PasswordValid || !captchaReady}
                 className="w-full py-3 rounded-md bg-[#0f1f3d] text-white font-semibold text-sm disabled:opacity-60"
               >
-                {status === 'loading' ? 'Creating account…' : 'Continue'}
+                {status === 'loading' ? (sessionEmail ? 'Saving…' : 'Creating account…') : 'Continue'}
               </button>
             </form>
           ) : kycStep2Gate === 'loading' ? (

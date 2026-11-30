@@ -12,15 +12,28 @@ function getServiceSupabase() {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { id, email, full_name } = body;
+    const body = await req.json().catch(() => ({}));
+    const { full_name } = body as { full_name?: unknown };
 
-    if (!id || !email) {
-      return NextResponse.json({ error: 'Missing required fields.' }, { status: 400 });
-    }
-
+    // The account id and address come from the sign-in token, never from the request body. Before this check, anyone
+    // who knew a person's id and email could add the advertiser role to that person's profile or create one in their name.
     const supabase = getServiceSupabase();
-    const emailNorm = String(email).trim().toLowerCase();
+    const authHeader = req.headers.get('authorization') || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token) {
+      return NextResponse.json({ error: 'Please sign in to continue.' }, { status: 401 });
+    }
+    const { data: tokenData, error: tokenErr } = await supabase.auth.getUser(token);
+    const authUser = tokenData?.user;
+    if (tokenErr || !authUser) {
+      return NextResponse.json({ error: 'Your sign-in expired. Please sign in again.' }, { status: 401 });
+    }
+    const verifiedEmail = String(authUser.email || '').trim().toLowerCase();
+    if (!verifiedEmail || !authUser.email_confirmed_at) {
+      return NextResponse.json({ error: 'Please confirm your email address first, then sign in to continue.' }, { status: 403 });
+    }
+    const id = authUser.id;
+    const emailNorm = verifiedEmail;
     const fullNameTrimmed = typeof full_name === 'string' ? full_name.trim() : '';
 
     const { data: existing } = await supabase

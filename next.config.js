@@ -33,13 +33,14 @@ const nextConfig = {
   async headers() {
     const csp = [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      // challenges.cloudflare.com: the Cloudflare Turnstile check on sign-up and sign-in forms.
+      "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
       "style-src 'self' 'unsafe-inline'",
       // Writers can paste an image from any https address into an article.
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' https://vnpwmgfxxfmjdebqrdhi.supabase.co wss://vnpwmgfxxfmjdebqrdhi.supabase.co https://vitals.vercel-insights.com",
-      "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com",
+      "connect-src 'self' https://vnpwmgfxxfmjdebqrdhi.supabase.co wss://vnpwmgfxxfmjdebqrdhi.supabase.co https://vitals.vercel-insights.com https://challenges.cloudflare.com",
+      "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://challenges.cloudflare.com",
       "frame-ancestors 'self'",
       "base-uri 'self'",
       "form-action 'self'",

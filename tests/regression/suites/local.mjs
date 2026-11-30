@@ -23,6 +23,12 @@ const JSON_H = { 'Content-Type': 'application/json' };
 
 const status = async (p, o = {}) => (await fetch(BASE + p, { redirect: 'manual', ...o })).status;
 
+async function signInViaLink(sb, client, email) {
+  const link = await sb.auth.admin.generateLink({ type: 'magiclink', email });
+  if (link.error) return { error: link.error, data: {} };
+  return client.auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: 'magiclink' });
+}
+
 export default async function run() {
   suite('Local end-to-end flows: ' + BASE);
   try { await fetch(BASE + '/api/admin-auth'); } catch { finding('high', 'Local suite skipped', `no dev server at ${BASE}; see the header of suites/local.mjs`); return; }
@@ -373,8 +379,10 @@ export default async function run() {
       const created = await sb.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: appMeta, user_metadata: userMeta });
       assert(!created.error, 'could not create the test user: ' + (created.error && created.error.message));
       const c = createClient(URL_, ANON, { auth: { persistSession: false } });
-      const si = await c.auth.signInWithPassword({ email, password });
+      const si = await signInViaLink(sb, c, email);
       assert(!si.error, 'test user could not sign in');
+      // A one-time-link sign-in rewrites the provider to "email"; put the Google shape back so the test still models a Google user.
+      await sb.auth.admin.updateUserById(created.data.user.id, { app_metadata: appMeta });
       return { email, id: created.data.user.id, token: si.data.session.access_token };
     };
     const callSocial = (token) => fetch(BASE + '/api/newsletter/social', { method: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {} });
@@ -433,7 +441,7 @@ export default async function run() {
       const c = await sb.auth.admin.createUser({ email, password, email_confirm: true });
       assert(!c.error, 'could not create the test user');
       const cl = createClient(URL_, ANON, { auth: { persistSession: false } });
-      const si = await cl.auth.signInWithPassword({ email, password });
+      const si = await signInViaLink(sb, cl, email);
       return { email, id: c.data.user.id, token: si.data.session.access_token };
     };
     try {
@@ -471,6 +479,22 @@ export default async function run() {
         assert(p.full_name === 'Legacy Original' && p.role === 'advertiser', 'the profile was changed without a valid sign-in: ' + JSON.stringify(p));
         const noTerms = await fetch(BASE + '/api/journalist/register', { method: 'POST', headers: { ...JSON_H, Authorization: 'Bearer ' + u.token, 'x-real-ip': '10.' + RUN + '.22.9' }, body: JSON.stringify({ ...body, accept_terms: false }) });
         assert(noTerms.status === 400, 'terms must be accepted, got ' + noTerms.status);
+      });
+      await test('advertiser register route: a request that only names an id and email (no sign-in) cannot add a role to another person profile; the signed-in person can', async () => {
+        const u = await mkUser('adv');
+        const { error: insErr } = await sb.from('profiles').insert({ id: u.id, email: u.email, full_name: 'Advert Original', role: 'journalist', roles: ['journalist'], subscription_status: 'inactive', subscription_tier: 'free', application_status: 'pending_approval' });
+        assert(!insErr, 'could not create the test profile: ' + (insErr && insErr.message));
+        const post = (headers, n) => fetch(BASE + '/api/advertiser/register', { method: 'POST', headers: { ...JSON_H, 'x-real-ip': '10.' + RUN + '.3' + n + '.9', ...headers }, body: JSON.stringify({ id: u.id, email: u.email, full_name: 'Hijacked' }) });
+        const anon = await post({}, 0);
+        assert(anon.status === 401, 'no sign-in must be refused, got ' + anon.status);
+        const junk = await post({ Authorization: 'Bearer not-a-real-token' }, 1);
+        assert(junk.status === 401, 'a fake token must be refused, got ' + junk.status);
+        const { data: p } = await sb.from('profiles').select('full_name,roles').eq('id', u.id).single();
+        assert(p.full_name === 'Advert Original' && !(p.roles || []).includes('advertiser'), 'the profile was changed without a valid sign-in: ' + JSON.stringify(p));
+        const own = await post({ Authorization: 'Bearer ' + u.token }, 2);
+        assert(own.status === 200, 'the signed-in person should be able to register, got ' + own.status + ' ' + (await own.text()));
+        const { data: p2 } = await sb.from('profiles').select('roles').eq('id', u.id).single();
+        assert((p2.roles || []).includes('advertiser'), 'the advertiser role was not added for the signed-in person: ' + JSON.stringify(p2));
       });
       await test('writer application: an existing profile cannot be overwritten by someone who only knows the email address', async () => {
         const u = await mkUser('victim');

@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { TurnstileInstance } from '@marsidev/react-turnstile';
+import TurnstileWidget, { TURNSTILE_ENABLED, resetTurnstile } from '@/components/TurnstileWidget';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
@@ -18,6 +20,9 @@ export default function AdvertiserLoginPage() {
   const [resetStatus, setResetStatus] = useState<'idle' | 'loading' | 'sent'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  // Cloudflare Turnstile token for the Supabase sign-in / password-reset calls (a token works once).
+  const [captchaToken, setCaptchaToken] = useState<string | undefined>();
+  const captcha = useRef<TurnstileInstance>(null);
 
   const signIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,9 +31,11 @@ export default function AdvertiserLoginPage() {
     const { error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
+      options: { captchaToken },
     });
     setBusy(false);
     if (error) {
+      resetTurnstile(captcha, setCaptchaToken);
       setErrorMsg(error.message);
       return;
     }
@@ -42,7 +49,9 @@ export default function AdvertiserLoginPage() {
     setResetStatus('loading');
     const { error } = await supabase.auth.resetPasswordForEmail(resetEmail.trim(), {
       redirectTo: RESET_REDIRECT,
+      captchaToken,
     });
+    resetTurnstile(captcha, setCaptchaToken);
     if (error) {
       console.error('[advertiser/login] resetPasswordForEmail', error);
     }
@@ -86,18 +95,19 @@ export default function AdvertiserLoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
                 />
-                <button type="button" className="text-xs text-amber-900 underline mt-1.5" onClick={() => setShowForgot(true)}>
+                <button type="button" className="text-xs text-amber-900 underline mt-1.5" onClick={() => { setCaptchaToken(undefined); setShowForgot(true); }}>
                   Forgot password?
                 </button>
               </div>
+              <TurnstileWidget captchaRef={captcha} onToken={setCaptchaToken} />
               {errorMsg && <p className="text-sm text-red-700">{errorMsg}</p>}
-              <button type="submit" disabled={busy} className="w-full py-3 rounded-md bg-[#0f1f3d] text-white font-semibold text-sm disabled:opacity-60">
+              <button type="submit" disabled={busy || (TURNSTILE_ENABLED && !captchaToken)} className="w-full py-3 rounded-md bg-[#0f1f3d] text-white font-semibold text-sm disabled:opacity-60">
                 {busy ? 'Signing in…' : 'Sign in'}
               </button>
             </form>
           ) : (
             <div className="bg-white border border-stone-200 rounded-lg p-6 space-y-4 shadow-sm">
-              <button type="button" className="text-xs text-gray-600 underline" onClick={() => { setShowForgot(false); setResetStatus('idle'); }}>
+              <button type="button" className="text-xs text-gray-600 underline" onClick={() => { setCaptchaToken(undefined); setShowForgot(false); setResetStatus('idle'); }}>
                 ← Back to sign in
               </button>
               {resetStatus === 'sent' ? (
@@ -117,10 +127,11 @@ export default function AdvertiserLoginPage() {
                       autoComplete="email"
                     />
                   </div>
+                  <TurnstileWidget captchaRef={captcha} onToken={setCaptchaToken} />
                   {errorMsg && <p className="text-sm text-red-700">{errorMsg}</p>}
                   <button
                     type="submit"
-                    disabled={resetStatus === 'loading'}
+                    disabled={resetStatus === 'loading' || (TURNSTILE_ENABLED && !captchaToken)}
                     className="w-full py-3 rounded-md bg-amber-700 text-white font-semibold text-sm disabled:opacity-60"
                   >
                     {resetStatus === 'loading' ? 'Sending…' : 'Send reset link'}

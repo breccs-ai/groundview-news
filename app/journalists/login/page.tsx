@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { TurnstileInstance } from '@marsidev/react-turnstile';
+import TurnstileWidget, { TURNSTILE_ENABLED, resetTurnstile } from '@/components/TurnstileWidget';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
@@ -15,6 +17,9 @@ export default function JournalistLoginPage() {
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
   const [showJournalistUpsell, setShowJournalistUpsell] = useState(false);
+  // Cloudflare Turnstile token for the Supabase sign-in call (a token works once).
+  const [captchaToken, setCaptchaToken] = useState<string | undefined>();
+  const captcha = useRef<TurnstileInstance>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -68,10 +73,19 @@ export default function JournalistLoginPage() {
     const { data: authData, error } = await supabase.auth.signInWithPassword({
       email: form.email.trim(),
       password: form.password,
+      options: { captchaToken },
     });
+    resetTurnstile(captcha, setCaptchaToken);
 
     if (error) {
-      setErrorMsg('Incorrect email or password. Please try again.');
+      const m = error.message.toLowerCase();
+      setErrorMsg(
+        m.includes('not confirmed')
+          ? 'Please confirm your email address first: open the link in the message we sent you, then sign in.'
+          : m.includes('captcha')
+            ? 'The security check did not pass. Please wait a moment and try again.'
+            : 'Incorrect email or password. Please try again.'
+      );
       setStatus('error');
       return;
     }
@@ -171,9 +185,11 @@ export default function JournalistLoginPage() {
                   placeholder="Your password" />
               </div>
 
+              <TurnstileWidget captchaRef={captcha} onToken={setCaptchaToken} />
+
               {status === 'error' && <p className="text-sm text-red-600">{errorMsg}</p>}
 
-              <button type="submit" disabled={status === 'loading'}
+              <button type="submit" disabled={status === 'loading' || (TURNSTILE_ENABLED && !captchaToken)}
                 className="w-full py-3 bg-gray-900 hover:bg-blue-900 text-white font-semibold text-sm rounded-sm transition-colors disabled:opacity-60">
                 {status === 'loading' ? 'Signing in…' : 'Sign In'}
               </button>

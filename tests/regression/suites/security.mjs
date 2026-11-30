@@ -37,6 +37,12 @@ async function req(p, opts = {}) {
   return { status: r.status, headers: r.headers, text };
 }
 
+async function signInViaLink(sb, client, email) {
+  const link = await sb.auth.admin.generateLink({ type: 'magiclink', email });
+  if (link.error) return { error: link.error, data: {} };
+  return client.auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: 'magiclink' });
+}
+
 export default async function run() {
   suite('Security & API contract: ' + BASE);
 
@@ -218,7 +224,7 @@ export default async function run() {
         const seeded = await sb.from('profiles').insert({ id, email, full_name: 'ZZ Test', role: 'advertiser', subscription_status: 'inactive', subscription_tier: 'free', application_status: 'pending_approval' });
         assert(!seeded.error, 'could not seed the test profile: ' + (seeded.error && seeded.error.message));
         const user = makeAnon();
-        const si = await user.auth.signInWithPassword({ email, password });
+        const si = await signInViaLink(sb, user, email);
         assert(!si.error, 'test user could not sign in');
         const mine = await user.from('profiles').select('id,role').eq('id', id).maybeSingle();
         assert(mine.data && mine.data.id === id, 'a signed-in user can no longer read their own profile');
