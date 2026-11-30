@@ -8,6 +8,7 @@ import { CircleCheck as CheckCircle, LayoutTemplate, AlignCenter, PanelTop } fro
 import {
   getAnnualPriceLines,
   getMonthlyPriceGbp,
+  FOUNDING_RATE_TIERS,
   type PlacementTier,
 } from '@/lib/advertiser/pricing';
 import { PLACEMENT_TIER_DESCRIPTIONS, PLACEMENT_TIER_NAMES } from '@/lib/advertiser/placements';
@@ -33,7 +34,7 @@ const placements = [
   {
     icon: AlignCenter,
     title: 'In-Article',
-    body: 'Placed within the article body, seen by readers at the point of highest engagement. Included with Standard and Premium.',
+    body: 'Placed within the article body, between paragraphs of the story. Included with Standard and Premium.',
   },
   {
     icon: LayoutTemplate,
@@ -95,11 +96,12 @@ export default function AdvertisePage() {
               className="text-4xl md:text-5xl font-bold text-white leading-tight"
               style={{ fontFamily: 'Playfair Display, Georgia, serif' }}
             >
-              Reach a global, engaged audience
+              Advertise alongside independent reporting
             </h1>
             <p className="mt-4 text-gray-400 text-base leading-relaxed max-w-xl">
-              Ground View News reaches a global readership across every continent.
-              Our audience is educated, internationally minded, and reads in depth.
+              Ground View News is a new independent news site covering global affairs, business and
+              Africa. Advertisers who join now get founding rates, and every ad is clearly labelled
+              and kept separate from our journalism.
             </p>
           </div>
         </div>
@@ -123,6 +125,11 @@ export default function AdvertisePage() {
                   style={{ fontFamily: 'Playfair Display, Georgia, serif' }}
                 >
                   {pkg.name}
+                  {FOUNDING_RATE_TIERS.includes(pkg.tier) && (
+                    <span className="ml-2 align-middle text-[10px] font-semibold uppercase tracking-wider text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded-sm">
+                      Founding rate
+                    </span>
+                  )}
                 </h3>
                 <div className="flex items-end gap-2 mb-1">
                   <span
@@ -141,6 +148,11 @@ export default function AdvertisePage() {
             ))}
           </div>
           <p className="mt-6 text-sm text-gray-500">
+            Founding rates are for our first advertisers while the site is new. Your rate stays
+            fixed for as long as your plan keeps running; prices for new advertisers may rise as
+            our readership grows. We do not promise any number of views or clicks.
+          </p>
+          <p className="mt-2 text-sm text-gray-500">
             Monthly plans renew automatically and can be cancelled at any time from your advertiser
             dashboard. All advertisers complete a one-time identity verification when they sign up,
             and every ad is reviewed before it goes live.

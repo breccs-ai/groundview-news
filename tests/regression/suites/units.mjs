@@ -16,16 +16,16 @@ export default async function run() {
   // ---- Advertising prices (the figures shown on /advertise and charged at checkout)
   const pricing = load('@/lib/advertiser/pricing');
   await test('annual price = 12 months less exactly 17.5% for every tier', () => {
-    for (const [tier, monthly] of [['basic', 89], ['standard', 149], ['premium', 249]]) {
+    for (const [tier, monthly] of [['basic', 29], ['standard', 49], ['premium', 249]]) {
       const expected = Math.round(monthly * 12 * 0.825 * 100) / 100;
       assert(pricing.getAnnualPriceGbp(tier) === expected, `${tier}: ${pricing.getAnnualPriceGbp(tier)} !== ${expected}`);
       const saved = (monthly * 12 - pricing.getAnnualPriceGbp(tier)) / (monthly * 12);
       assert(Math.abs(saved - 0.175) < 0.0005, `${tier} saving ${(saved * 100).toFixed(3)}%`);
     }
-    return 'Basic 881.10, Standard 1475.10, Premium 2465.10';
+    return 'Basic 287.10, Standard 485.10, Premium 2465.10';
   });
-  await test('monthly prices are 89 / 149 / 249', () => {
-    assert(pricing.getMonthlyPriceGbp('basic') === 89 && pricing.getMonthlyPriceGbp('standard') === 149 && pricing.getMonthlyPriceGbp('premium') === 249);
+  await test('monthly prices are 29 / 49 / 249 (founding rates for Basic and Standard)', () => {
+    assert(pricing.getMonthlyPriceGbp('basic') === 29 && pricing.getMonthlyPriceGbp('standard') === 49 && pricing.getMonthlyPriceGbp('premium') === 249);
   });
   await test('checkout amount matches the displayed price in pence (no float drift)', () => {
     for (const tier of ['basic', 'standard', 'premium']) {
@@ -38,7 +38,7 @@ export default async function run() {
   });
   await test('annual wording says "for 12 months, paid once" with two decimal places', () => {
     const l = pricing.getAnnualPriceLines('basic');
-    assert(l.annualTotal === '£881.10 for 12 months, paid once', l.annualTotal);
+    assert(l.annualTotal === '£287.10 for 12 months, paid once', l.annualTotal);
     assert(l.savingsPercent === 17.5, String(l.savingsPercent));
   });
   const placements = load('@/lib/advertiser/placements');

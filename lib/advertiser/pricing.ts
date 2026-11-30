@@ -13,22 +13,27 @@ export type AdTier = LegacyBillingTier;
 export const ANNUAL_DISCOUNT_RATE = 0.175;
 
 /**
- * Launch pricing (intentional as of go-live):
- * - Basic: £89/month
- * - Standard: £149/month
+ * Founding-advertiser pricing (set 30 Nov 2026, while the site has no measured audience to show):
+ * - Basic: £29/month (founding rate)
+ * - Standard: £49/month (founding rate)
  * - Premium: £249/month
  * - Annual billing: ~17.5% discount vs 12× monthly (see ANNUAL_DISCOUNT_RATE)
  *
- * TODO: Review Premium at £299/month once monthly traffic exceeds 10,000 unique readers.
+ * A running plan keeps the price it was bought at (the Stripe subscription is created with that fixed amount).
+ * Raise the Basic and Standard rates for NEW advertisers as real readership figures come in, and review Premium
+ * (TODO: consider £299/month) once monthly traffic exceeds 10,000 unique readers.
  */
 export const TIER_PRICING: Record<
   PlacementTier,
   { monthlyGbp: number; label: string; shortLabel: string }
 > = {
-  basic: { monthlyGbp: 89, label: 'Basic — Sidebar & Footer', shortLabel: 'Basic' },
-  standard: { monthlyGbp: 149, label: 'Standard — Sidebar & In-Article', shortLabel: 'Standard' },
+  basic: { monthlyGbp: 29, label: 'Basic — Sidebar & Footer', shortLabel: 'Basic' },
+  standard: { monthlyGbp: 49, label: 'Standard — Sidebar & In-Article', shortLabel: 'Standard' },
   premium: { monthlyGbp: 249, label: 'Premium — Homepage Featured + Full Placement', shortLabel: 'Premium' },
 };
+
+/** Placement tiers currently sold at a founding rate (labelled as such on the advertising page). */
+export const FOUNDING_RATE_TIERS: PlacementTier[] = ['basic', 'standard'];
 
 export const ANNUAL_INCENTIVES = [
   'Approximately 17.5% savings vs paying monthly',
