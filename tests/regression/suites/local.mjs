@@ -85,8 +85,24 @@ export default async function run() {
     } finally { await sb.from('articles').delete().like('slug', 'zz-test-admin-%'); }
   });
 
-  // ---------- Editor feedback workflow (uses your own test writer account)
-  const { data: prof } = await sb.from('profiles').select('id,email').eq('email', 'stanley.nyadzayo@breccs.com').single();
+  // ---------- Editor feedback workflow (uses a disposable zz- writer created here and removed at the end)
+  const dropFixtureWriters = async () => {
+    const list = await sb.auth.admin.listUsers({ perPage: 1000 });
+    for (const u of (list.data && list.data.users) || []) {
+      if ((u.email || '').startsWith('zz-fixture-writer-')) {
+        await sb.from('articles').delete().eq('author_id', u.id);
+        await sb.from('profiles').delete().eq('id', u.id);
+        await sb.auth.admin.deleteUser(u.id);
+      }
+    }
+  };
+  await dropFixtureWriters(); // sweep anything an earlier crashed run left behind
+  const fixtureEmail = `zz-fixture-writer-${Date.now()}@example.com`;
+  const fixtureUser = await sb.auth.admin.createUser({ email: fixtureEmail, email_confirm: true });
+  assert(!fixtureUser.error, 'could not create the disposable fixture writer');
+  const fixtureProfile = await sb.from('profiles').insert({ id: fixtureUser.data.user.id, email: fixtureEmail, full_name: 'ZZ Fixture Writer', role: 'journalist', roles: ['journalist'], subscription_status: 'active', subscription_tier: 'free', application_status: 'pending_approval' });
+  assert(!fixtureProfile.error, 'could not create the fixture profile: ' + (fixtureProfile.error && fixtureProfile.error.message));
+  const prof = { id: fixtureUser.data.user.id, email: fixtureEmail };
   const original = 'The first paragraph makes a claim about trade policy.\n\nThe second paragraph says experts agree on the outcome.\n\nThe third paragraph is the conclusion.';
   const revised = 'The first paragraph makes a claim about trade policy (source: https://www.wto.org/report-example).\n\nThe second paragraph says experts agree on the outcome, according to the OECD (https://www.oecd.org/example).\n\nThe third paragraph is the conclusion.\n\nA new fourth paragraph with data from https://data.worldbank.org/example.';
   const A = { Cookie: (await (async () => { const r = await login(PASS, `10.${RUN}.0.9`); return r.headers.getSetCookie().find((c) => c.startsWith('gvn_admin_session=')).split(';')[0]; })()), ...JSON_H };
@@ -460,7 +476,10 @@ export default async function run() {
     }
   }
 
+  await dropFixtureWriters();
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
+    const fx = ((await sb.auth.admin.listUsers({ perPage: 1000 })).data.users || []).filter((u) => (u.email || '').startsWith('zz-fixture-writer-')).length;
+    assert(fx === 0, fx + ' fixture writer accounts left behind');
     const left = (await sb.from('articles').select('id').like('slug', 'zz-%')).data.length;
     const supp = (await sb.from('email_suppressions').select('email').like('email', 'zz-%')).data.length;
     const subs = (await sb.from('subscribers').select('email').like('email', 'zz-%')).data.length;
