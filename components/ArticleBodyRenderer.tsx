@@ -6,6 +6,8 @@ import Image from 'next/image';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
+import rehypeSanitize from 'rehype-sanitize';
+import { articleSanitizeSchema, rehypePrefixFootnoteLinks } from '@/lib/article-sanitize-schema';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import type { Components } from 'react-markdown';
@@ -432,7 +434,14 @@ export function MarkdownBodyContent({
 
   return (
     <div className={`article-markdown-body w-full max-w-full ${wrapperClassName || ''}`}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        // Footnote ids are generated unprefixed here because the sanitizer adds the single "user-content-" prefix
+        // itself; without this the prefix would be applied twice and the footnote links would break.
+        remarkRehypeOptions={{ clobberPrefix: '' }}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, articleSanitizeSchema], rehypePrefixFootnoteLinks]}
+        components={components}
+      >
         {displayMarkdown}
       </ReactMarkdown>
     </div>
