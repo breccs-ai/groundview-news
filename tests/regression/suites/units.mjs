@@ -16,16 +16,16 @@ export default async function run() {
   // ---- Advertising prices (the figures shown on /advertise and charged at checkout)
   const pricing = load('@/lib/advertiser/pricing');
   await test('annual price = 12 months less exactly 17.5% for every tier', () => {
-    for (const [tier, monthly] of [['basic', 29], ['standard', 49], ['premium', 249]]) {
+    for (const [tier, monthly] of [['basic', 29], ['standard', 49], ['premium', 99]]) {
       const expected = Math.round(monthly * 12 * 0.825 * 100) / 100;
       assert(pricing.getAnnualPriceGbp(tier) === expected, `${tier}: ${pricing.getAnnualPriceGbp(tier)} !== ${expected}`);
       const saved = (monthly * 12 - pricing.getAnnualPriceGbp(tier)) / (monthly * 12);
       assert(Math.abs(saved - 0.175) < 0.0005, `${tier} saving ${(saved * 100).toFixed(3)}%`);
     }
-    return 'Basic 287.10, Standard 485.10, Premium 2465.10';
+    return 'Basic 287.10, Standard 485.10, Premium 980.10';
   });
-  await test('monthly prices are 29 / 49 / 249 (founding rates for Basic and Standard)', () => {
-    assert(pricing.getMonthlyPriceGbp('basic') === 29 && pricing.getMonthlyPriceGbp('standard') === 49 && pricing.getMonthlyPriceGbp('premium') === 249);
+  await test('monthly prices are 29 / 49 / 99 (founding rates)', () => {
+    assert(pricing.getMonthlyPriceGbp('basic') === 29 && pricing.getMonthlyPriceGbp('standard') === 49 && pricing.getMonthlyPriceGbp('premium') === 99);
   });
   await test('checkout amount matches the displayed price in pence (no float drift)', () => {
     for (const tier of ['basic', 'standard', 'premium']) {
