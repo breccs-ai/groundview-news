@@ -18,6 +18,20 @@ type Journalist = {
   last_month_settled_gbp: number;
 };
 
+type PendingApplication = {
+  id: string;
+  email: string;
+  full_name: string;
+  pen_name: string | null;
+  bio: string | null;
+  expertise: string[] | null;
+  phone: string | null;
+  country: string | null;
+  how_heard_about: string | null;
+  created_at: string;
+  assigned_to?: { name: string; due_at: string } | null;
+};
+
 type MonthSummary = {
   start: string;
   end: string;
@@ -62,6 +76,49 @@ export default function AdminJournalistsPage() {
   const [lastMonth, setLastMonth] = useState<MonthSummary | null>(null);
   const [sharePercent, setSharePercent] = useState(30);
   const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<PendingApplication[]>([]);
+  const [pendingLoading, setPendingLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const loadPending = async () => {
+    setPendingLoading(true);
+    const res = await fetch('/api/admin/journalists/pending', { credentials: 'include' });
+    const body = await res.json().catch(() => ({}));
+    setPending(res.ok ? ((body.rows || []) as PendingApplication[]) : []);
+    if (!res.ok) setNotice({ kind: 'error', text: body.error || 'Could not load applications.' });
+    setPendingLoading(false);
+  };
+
+  // Approving makes the writer active and emails them; rejecting emails a generic decline. Both are final, so ask first.
+  const decide = async (a: PendingApplication, action: 'approve' | 'reject') => {
+    const who = a.pen_name || a.full_name;
+    const question =
+      action === 'approve'
+        ? `Approve ${who} (${a.email})? They become an active writer and are emailed.`
+        : `Reject ${who} (${a.email})? They are emailed that their application was not accepted.`;
+    if (!window.confirm(question)) return;
+    setBusyId(a.id);
+    setNotice(null);
+    const res = await fetch('/api/admin/journalists/decision', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ journalist_id: a.id, action }),
+    });
+    const body = await res.json().catch(() => ({}));
+    setBusyId(null);
+    if (!res.ok) {
+      setNotice({ kind: 'error', text: body.error || 'The decision could not be saved.' });
+      return;
+    }
+    setNotice({ kind: 'ok', text: `${who} was ${action === 'approve' ? 'approved' : 'rejected'}.` });
+    void loadPending();
+  };
+
+  useEffect(() => {
+    void loadPending();
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -86,6 +143,67 @@ export default function AdminJournalistsPage() {
         </h1>
         <p className="text-sm text-gray-500 mt-0.5">Contributors, readership, and monthly revenue share</p>
       </div>
+
+      <section className="mb-8">
+        <h2 className="text-lg font-bold text-gray-900 mb-1" style={{ fontFamily: 'Playfair Display, Georgia, serif' }}>
+          Writer applications waiting for a decision
+        </h2>
+        <p className="text-sm text-gray-500 mb-3">{pendingLoading ? 'Loading…' : `${pending.length} pending`}</p>
+        {notice && (
+          <p className={`text-sm mb-3 px-3 py-2 border rounded-sm ${notice.kind === 'ok' ? 'bg-green-50 border-green-200 text-green-900' : 'bg-red-50 border-red-200 text-red-800'}`}>
+            {notice.text}
+          </p>
+        )}
+        {!pendingLoading && pending.length === 0 ? (
+          <p className="p-6 text-sm text-gray-500 bg-white border border-gray-200 rounded-sm">No applications are waiting.</p>
+        ) : (
+          <div className="space-y-3">
+            {pending.map((a) => (
+              <article key={a.id} className="bg-white border border-gray-200 rounded-sm p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-gray-900">{a.full_name}</p>
+                    <p className="text-sm text-gray-700">Pen name: {a.pen_name || 'Not provided'}</p>
+                    {a.assigned_to && (
+                      <p className="text-xs text-amber-800 mt-1">
+                        Assigned to {a.assigned_to.name} (due {formatDate(a.assigned_to.due_at)}). You can still decide here as admin.
+                      </p>
+                    )}
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      {a.email} · {a.phone || 'no phone'} · {a.country || 'no country'} · applied {formatDate(a.created_at)}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId === a.id}
+                      onClick={() => void decide(a, 'approve')}
+                      className="px-4 py-2 text-sm font-semibold bg-green-700 text-white rounded-sm hover:bg-green-600 disabled:opacity-50"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === a.id}
+                      onClick={() => void decide(a, 'reject')}
+                      className="px-4 py-2 text-sm font-semibold bg-red-700 text-white rounded-sm hover:bg-red-600 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+                {a.bio && <p className="text-sm text-gray-700 mt-3 whitespace-pre-wrap">{a.bio}</p>}
+                {(a.expertise || []).length > 0 && (
+                  <p className="text-xs text-gray-600 mt-2">
+                    <strong>Areas:</strong> {(a.expertise || []).join(', ')}
+                  </p>
+                )}
+                {a.how_heard_about && <p className="text-xs text-gray-500 mt-1">Heard about us: {a.how_heard_about}</p>}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       {thisMonth && lastMonth && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">

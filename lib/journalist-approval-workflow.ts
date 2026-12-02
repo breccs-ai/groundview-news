@@ -76,7 +76,7 @@ export async function notifyOwnerOfApplication(applicant: Applicant, note: strin
 <strong>Pen name:</strong> ${escapeHtml(applicant.pen_name || 'Not provided')}<br/>
 <strong>Email:</strong> ${escapeHtml(applicant.email)}</p>
 <p><strong>Workflow note:</strong> ${escapeHtml(note)}</p>
-<p><a href="${escapeHtml(`${siteUrl()}/admin`)}">Open the admin review queue</a></p>`),
+<p><a href="${escapeHtml(`${siteUrl()}/admin/journalists`)}">Open the admin review queue</a></p>`),
     WRITER_EMAIL_FROM,
   );
 }

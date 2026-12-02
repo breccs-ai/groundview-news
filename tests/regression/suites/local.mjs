@@ -573,6 +573,47 @@ export default async function run() {
     }
   }
 
+  // ---------- Admin can decide on a writer application even when it is assigned to another reviewer
+  {
+    const adPrefix = 'zz-admindecide-' + Date.now();
+    const mkProfileUser = async (tag, status) => {
+      const email = `${adPrefix}-${tag}@example.com`;
+      const c = await sb.auth.admin.createUser({ email, password: 'Zz-' + Math.random().toString(36).slice(2) + 'Aa1!', email_confirm: true });
+      assert(!c.error, 'could not create the test user');
+      const ins = await sb.from('profiles').insert({ id: c.data.user.id, email, full_name: 'Zed ' + tag, pen_name: 'Zed ' + tag, role: 'journalist', roles: ['journalist'], subscription_status: status, subscription_tier: 'free', application_status: 'pending_approval' });
+      assert(!ins.error, 'could not create the test profile: ' + (ins.error && ins.error.message));
+      return c.data.user.id;
+    };
+    try {
+      await test('admin: sees who an application is assigned to and can still approve it; the open assignment is closed', async () => {
+        const applicant = await mkProfileUser('applicant', 'pending_approval');
+        const lead = await mkProfileUser('lead', 'active');
+        const asg = await sb.from('journalist_approval_assignments').insert({ application_journalist_id: applicant, approver_journalist_id: lead, attempt_number: 1, status: 'assigned', due_at: new Date(Date.now() + 86400000).toISOString() });
+        assert(!asg.error, 'could not create the assignment: ' + (asg.error && asg.error.message));
+        const anon = await fetch(BASE + '/api/admin/journalists/decision', { method: 'POST', headers: JSON_H, body: JSON.stringify({ journalist_id: applicant, action: 'approve' }) });
+        assert(anon.status === 401, 'without an admin session the decision must be refused, got ' + anon.status);
+        const list = await (await fetch(BASE + '/api/admin/journalists/pending', cookie(sessionCookie))).json();
+        const row = (list.rows || []).find((r) => r.id === applicant);
+        assert(row && row.assigned_to && /Zed lead/.test(row.assigned_to.name), 'the pending list should show who it is assigned to: ' + JSON.stringify(row));
+        const dec = await fetch(BASE + '/api/admin/journalists/decision', { method: 'POST', headers: { ...JSON_H, Cookie: sessionCookie }, body: JSON.stringify({ journalist_id: applicant, action: 'approve' }) });
+        assert(dec.status === 200, 'admin approval failed: ' + dec.status + ' ' + (await dec.text()));
+        const { data: p } = await sb.from('profiles').select('subscription_status').eq('id', applicant).single();
+        assert(p.subscription_status === 'active', 'the applicant should now be active: ' + p.subscription_status);
+        const { data: a } = await sb.from('journalist_approval_assignments').select('status,decision').eq('application_journalist_id', applicant).single();
+        assert(a.status !== 'assigned' && a.decision === 'approve', 'the open assignment should be closed: ' + JSON.stringify(a));
+      });
+    } finally {
+      const list = await sb.auth.admin.listUsers({ perPage: 1000 });
+      for (const u of (list.data && list.data.users) || []) {
+        if ((u.email || '').startsWith(adPrefix)) {
+          await sb.from('journalist_approval_assignments').delete().or(`application_journalist_id.eq.${u.id},approver_journalist_id.eq.${u.id}`);
+          await sb.from('profiles').delete().eq('id', u.id);
+          await sb.auth.admin.deleteUser(u.id);
+        }
+      }
+    }
+  }
+
   await dropFixtureWriters();
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const fx = ((await sb.auth.admin.listUsers({ perPage: 1000 })).data.users || []).filter((u) => (u.email || '').startsWith('zz-fixture-writer-')).length;
