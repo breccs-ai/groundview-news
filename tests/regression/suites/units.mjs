@@ -596,6 +596,20 @@ export default async function run() {
   });
   // ---- Bot filtering for ad and article counts, and the Contributor Terms
   const botd = load('@/lib/bot-detection');
+  // ---- Retired duplicate articles: one list drives the redirects and keeps them out of every article list
+  await test('retired article copies: every one redirects to the kept article and is excluded from article lists', async () => {
+    const list = JSON.parse((await import('node:fs')).readFileSync('lib/retired-article-slugs.json', 'utf8'));
+    assert(list.length >= 2 && list.every((r) => r.from && r.to && r.from !== r.to), 'each entry needs a from and a different to');
+    const cfg = (await import('node:module')).createRequire(import.meta.url)('../../../next.config.js');
+    const redirects = await cfg.redirects();
+    for (const r of list) {
+      const hit = redirects.find((x) => x.source === '/articles/' + r.from);
+      assert(hit && hit.destination === '/articles/' + r.to && hit.permanent === true, 'no permanent redirect for ' + r.from);
+    }
+    const src = (await import('node:fs')).readFileSync('lib/supabase.ts', 'utf8');
+    assert(src.includes('RETIRED_ARTICLE_SLUGS') && src.includes(".not('slug', 'in'"), 'getPublishedArticles must leave the retired copies out');
+  });
+
   // ---- Contributor Terms notice to existing writers
   const tn = load('@/lib/writer-terms-notice');
   await test('writers terms notice: greets by first name or title, says what the terms really say, escapes the name, and is sent once per version', () => {

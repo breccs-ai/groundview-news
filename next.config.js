@@ -61,17 +61,13 @@ const nextConfig = {
   },
   async redirects() {
     return [
-      // Duplicate articles that were unpublished on 29 Nov 2026: send their old addresses to the copy we kept.
-      {
-        source: '/articles/the-uaes-opec-exit-a-calculated-bet-on-the-post-oil-future-nxu3',
-        destination: '/articles/the-uaes-opec-exit-a-calculated-bet-on-the-post-oil-future',
+      // Duplicate articles taken down on 29 Nov 2026: send their old addresses to the copy we kept.
+      // The list lives in lib/retired-article-slugs.json, which also keeps them out of the sitemap and article lists.
+      ...require('./lib/retired-article-slugs.json').map((r) => ({
+        source: `/articles/${r.from}`,
+        destination: `/articles/${r.to}`,
         permanent: true,
-      },
-      {
-        source: '/articles/botswanas-new-chapter-infrastructure-reform-and-a-region-watching-for-what-comes-at6b',
-        destination: '/articles/botswanas-new-chapter-infrastructure-reform-and-a-region-watching-for-what-comes',
-        permanent: true,
-      },
+      })),
       {
         // There is no articles index page. Links that lost their slug (an old owner email did)
         // land on the homepage instead of a 404. Temporary, so a real index can be added later.

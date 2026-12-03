@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { RETIRED_ARTICLE_SLUGS } from '@/lib/retired-slugs';
 
 /**
  * Article stats columns — run in Supabase SQL Editor if not already applied:
@@ -262,6 +263,8 @@ export async function getPublishedArticles(options?: {
     .from('articles')
     .select('*')
     .eq('status', 'published')
+    // Retired duplicate copies redirect to the copy we kept, so they are never listed (see lib/retired-slugs.ts).
+    .not('slug', 'in', `(${RETIRED_ARTICLE_SLUGS.join(',')})`)
     .order('published_at', { ascending: false });
 
   if (options?.category) {
