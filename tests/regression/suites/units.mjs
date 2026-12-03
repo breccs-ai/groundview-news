@@ -596,6 +596,21 @@ export default async function run() {
   });
   // ---- Bot filtering for ad and article counts, and the Contributor Terms
   const botd = load('@/lib/bot-detection');
+  // ---- Contributor Terms notice to existing writers
+  const tn = load('@/lib/writer-terms-notice');
+  await test('writers terms notice: greets by first name or title, says what the terms really say, escapes the name, and is sent once per version', () => {
+    assert(tn.greetingName('Takudzwa') === 'Takudzwa' && tn.greetingName('Michael Maburutse') === 'Michael' && tn.greetingName('Mhuka felix') === 'Mhuka');
+    assert(tn.greetingName('DR WAODE') === 'Dr Waode' && tn.greetingName('') === 'there' && tn.greetingName(null) === 'there');
+    const html = tn.termsNoticeHtml('<b>x</b>');
+    assert(!html.includes('<b>x</b>'), 'the name must be escaped');
+    for (const needle of ['/contributor-terms', 'I accept', '30%', '50', 'bank transfer', 'do not promise any income', 'not marketing']) assert(html.includes(needle), 'missing: ' + needle);
+    assert(/Contributor Terms/.test(tn.TERMS_NOTICE_SUBJECT));
+    const v = load('@/lib/contributor-terms').CONTRIBUTOR_TERMS_VERSION;
+    assert(tn.termsNoticeAlreadySent({ contributor_terms_notice: { version: v, sent_at: '2026-12-03T10:00:00Z' } }) === true);
+    assert(tn.termsNoticeAlreadySent({ contributor_terms_notice: { version: 'older', sent_at: '2026-12-03T10:00:00Z' } }) === false, 'a new version of the terms is sent again');
+    assert(tn.termsNoticeAlreadySent({}) === false && tn.termsNoticeAlreadySent(null) === false);
+  });
+
   // ---- Unclaimed accounts: notice, then automatic deletion after 30 days with no response
   const unc = load('@/lib/unclaimed-accounts');
   await test('unclaimed accounts: wait 7 days, send one notice, delete 30 days later unless answered; profiles are never touched', () => {

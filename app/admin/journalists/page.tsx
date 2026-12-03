@@ -116,6 +116,54 @@ export default function AdminJournalistsPage() {
     void loadPending();
   };
 
+  // The one-off email asking writers who joined before the Contributor Terms existed to read and confirm them.
+  const [termsBusy, setTermsBusy] = useState(false);
+  const [termsNotice, setTermsNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const sendTermsNotice = async () => {
+    setTermsBusy(true);
+    setTermsNotice(null);
+    const post = (payload: object) =>
+      fetch('/api/admin/writers/terms-notice', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    const preview = await post({ dry_run: true });
+    const pv = await preview.json().catch(() => ({}));
+    if (!preview.ok) {
+      setTermsNotice({ kind: 'error', text: pv.error || 'Could not prepare the list.' });
+      setTermsBusy(false);
+      return;
+    }
+    const would = (pv.would_send || []) as Array<{ name: string; email: string }>;
+    if (would.length === 0) {
+      setTermsNotice({ kind: 'ok', text: 'Nothing to send: every approved writer has already been sent the notice.' });
+      setTermsBusy(false);
+      return;
+    }
+    const NL = String.fromCharCode(10);
+    const names = would.map((w) => `${w.name} (${w.email})`).join(NL);
+    const question = `Send the Contributor Terms email to these ${would.length} writer(s)?${NL}${NL}${names}${NL}${NL}A copy goes to info@groundviewnews.com.`;
+    if (!window.confirm(question)) {
+      setTermsBusy(false);
+      return;
+    }
+    const res = await post({});
+    const body = await res.json().catch(() => ({}));
+    setTermsBusy(false);
+    if (!res.ok && !body.failed) {
+      setTermsNotice({ kind: 'error', text: body.error || 'Sending failed.' });
+      return;
+    }
+    const failed = (body.failed || []) as string[];
+    setTermsNotice({
+      kind: failed.length ? 'error' : 'ok',
+      text: `Sent to ${(body.sent || []).length} writer(s).${failed.length ? ` Could not send to: ${failed.join(', ')}. Press the button again to retry those.` : ''}`,
+    });
+  };
+
   useEffect(() => {
     void loadPending();
   }, []);
@@ -202,6 +250,28 @@ export default function AdminJournalistsPage() {
               </article>
             ))}
           </div>
+        )}
+      </section>
+
+      <section className="mb-8 bg-white border border-gray-200 rounded-sm p-4">
+        <h2 className="text-sm font-semibold text-gray-900">Contributor Terms notice</h2>
+        <p className="text-xs text-gray-500 mt-1 mb-3">
+          Emails approved writers who joined before the terms existed, asking them to read the{' '}
+          <a href="/contributor-terms" className="underline" target="_blank" rel="noreferrer">Contributor Terms</a> and reply
+          &ldquo;I accept&rdquo;. You see the recipients first. Nobody is emailed twice.
+        </p>
+        <button
+          type="button"
+          disabled={termsBusy}
+          onClick={() => void sendTermsNotice()}
+          className="px-4 py-2 text-sm font-semibold bg-gray-900 text-white rounded-sm hover:bg-blue-900 disabled:opacity-50"
+        >
+          {termsBusy ? 'Working…' : 'Send Contributor Terms notice'}
+        </button>
+        {termsNotice && (
+          <p className={`text-sm mt-3 px-3 py-2 border rounded-sm ${termsNotice.kind === 'ok' ? 'bg-green-50 border-green-200 text-green-900' : 'bg-red-50 border-red-200 text-red-800'}`}>
+            {termsNotice.text}
+          </p>
         )}
       </section>
 

@@ -614,6 +614,20 @@ export default async function run() {
     }
   }
 
+  // ---------- Admin button: Contributor Terms notice to existing writers (dry run only: no real writer is emailed)
+  {
+    await test('terms notice: refused without an admin session; the dry run lists approved writers, never the staff byline, and sends nothing', async () => {
+      const anon = await fetch(BASE + '/api/admin/writers/terms-notice', { method: 'POST', headers: JSON_H, body: JSON.stringify({ dry_run: true }) });
+      assert(anon.status === 401, 'without an admin session it must be refused, got ' + anon.status);
+      const r = await fetch(BASE + '/api/admin/writers/terms-notice', { method: 'POST', headers: { ...JSON_H, Cookie: sessionCookie }, body: JSON.stringify({ dry_run: true }) });
+      const j = await r.json();
+      assert(r.status === 200 && j.dry_run === true && Array.isArray(j.would_send), 'dry run shape: ' + JSON.stringify(j));
+      assert(!j.would_send.some((w) => /stanleynyadzayo@icloud.com/i.test(w.email)), 'the staff byline must not be emailed');
+      const { data: staff } = await sb.auth.admin.getUserById('510f8a8c-21f8-45cb-95ed-47881c34900b');
+      assert(!(staff.user.user_metadata || {}).contributor_terms_notice, 'a dry run must not mark anyone as sent');
+    });
+  }
+
   await dropFixtureWriters();
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const fx = ((await sb.auth.admin.listUsers({ perPage: 1000 })).data.users || []).filter((u) => (u.email || '').startsWith('zz-fixture-writer-')).length;
