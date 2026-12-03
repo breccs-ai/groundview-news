@@ -1,4 +1,5 @@
 import { emailShell, escapeHtml, siteUrl } from '@/lib/email-branding';
+import { signUnsubscribeToken, verifyUnsubscribeToken } from '@/lib/unsubscribe-token';
 import { CONTRIBUTOR_MINIMUM_PAYMENT_GBP, CONTRIBUTOR_TERMS_VERSION } from '@/lib/contributor-terms';
 
 /**
@@ -36,18 +37,30 @@ export function greetingName(fullName: string | null | undefined): string {
  */
 export const TERMS_ACCEPT_META_KEY = 'contributor_terms';
 
-export type TermsAcceptance = { version: string; accepted_at: string; via: 'application' | 'admin' };
+export type TermsAcceptance = { version: string; accepted_at: string; via: 'application' | 'admin' | 'email' };
 
 export function termsAcceptanceFrom(meta: Record<string, unknown> | null | undefined): TermsAcceptance | null {
   const raw = (meta && (meta as Record<string, unknown>)[TERMS_ACCEPT_META_KEY]) as Partial<TermsAcceptance> | undefined;
   if (!raw || typeof raw !== 'object' || !raw.accepted_at) return null;
-  return { version: String(raw.version || ''), accepted_at: String(raw.accepted_at), via: raw.via === 'admin' ? 'admin' : 'application' };
+  return { version: String(raw.version || ''), accepted_at: String(raw.accepted_at), via: raw.via === 'admin' ? 'admin' : raw.via === 'email' ? 'email' : 'application' };
+}
+
+/** The "I accept" button in the email: a link tied to this writer and this version of the terms. */
+export function termsAcceptToken(userId: string): string {
+  return signUnsubscribeToken(`terms-accept:${CONTRIBUTOR_TERMS_VERSION}:${userId}`);
+}
+export function verifyTermsAcceptToken(userId: string, token: string): boolean {
+  return verifyUnsubscribeToken(`terms-accept:${CONTRIBUTOR_TERMS_VERSION}:${userId}`, token);
+}
+export function termsAcceptLink(userId: string): string {
+  return `${siteUrl()}/contributor-terms/accept?u=${encodeURIComponent(userId)}&t=${termsAcceptToken(userId)}`;
 }
 
 export const TERMS_NOTICE_SUBJECT = 'Ground View News: our Contributor Terms (please confirm)';
 
-export function termsNoticeHtml(name: string): string {
+export function termsNoticeHtml(name: string, userId: string | null = null): string {
   const link = `${siteUrl()}/contributor-terms`;
+  const acceptHref = userId ? termsAcceptLink(userId) : link;
   return emailShell(
     `<p>Hi ${escapeHtml(name)},</p>
 <p>Thank you for writing for Ground View News. We have now put the terms for writers into plain English: who owns the work, how editorial review works, how you are paid, and the rules. You can read them here:</p>
@@ -60,7 +73,9 @@ export function termsNoticeHtml(name: string): string {
 <li><strong>Payment requests.</strong> A month&rsquo;s earnings can be requested 30 days after that month ends. Payment is by bank transfer in pounds sterling. The minimum balance for a request is now <strong>&pound;${CONTRIBUTOR_MINIMUM_PAYMENT_GBP}</strong> (it was &pound;25).</li>
 <li><strong>Editorial review.</strong> Every article is checked before it is published, as set out in our Editorial Policy.</li>
 </ul>
-<p><strong>What we ask:</strong> please read the terms and reply to this email with the words <strong>&ldquo;I accept&rdquo;</strong>. If you have a question, or anything in them does not work for you, say so in your reply. We would rather talk it through.</p>
+<p><strong>What we ask:</strong> please read the terms, then press the button below to confirm that you accept them. It opens a page with one more button to press, so nothing is recorded by accident.</p>
+<p><a href="${escapeHtml(acceptHref)}" style="display:inline-block;padding:10px 18px;background:#1f6f3f;color:#ffffff;text-decoration:none;border-radius:3px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;">I accept the Contributor Terms</a></p>
+<p>If you have a question, or anything in them does not work for you, just reply to this email. We would rather talk it through.</p>
 <p>The new terms apply to every new writer from the application stage. Because you joined before they existed, we are asking you to confirm them.</p>`,
     { footerExtra: 'You are receiving this because you are an approved writer for Ground View News. It is a notice about your account, not marketing.' }
   );

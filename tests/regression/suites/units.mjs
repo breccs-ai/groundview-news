@@ -625,6 +625,15 @@ export default async function run() {
     assert(tn.termsNoticeAlreadySent({}) === false && tn.termsNoticeAlreadySent(null) === false);
   });
 
+  await test('writers terms notice: the I accept button is tied to the writer, opens a confirm page, and no longer asks for a reply', () => {
+    const t = tn.termsAcceptToken('writer-1');
+    assert(tn.verifyTermsAcceptToken('writer-1', t) && !tn.verifyTermsAcceptToken('writer-2', t) && !tn.verifyTermsAcceptToken('writer-1', 'f'.repeat(64)), 'tokens must be per writer');
+    const html = tn.termsNoticeHtml('Ada', 'writer-1');
+    assert(html.includes('/contributor-terms/accept?u=writer-1&amp;t=' + t) || html.includes('/contributor-terms/accept?u=writer-1&t=' + t), 'the email must carry the accept link of that writer');
+    assert(/I accept the Contributor Terms/.test(html) && !/reply to this email with the words/.test(html), 'the button replaces the reply instruction');
+    assert(!tn.termsNoticeHtml('Ada', null).includes('?u='), 'the copy sent to the company inbox carries no personal link');
+    assert(tn.termsAcceptanceFrom({ contributor_terms: { version: 'v', accepted_at: '2026-12-04T09:00:00Z', via: 'email' } }).via === 'email');
+  });
   await test('writers terms notice: acceptance is read from the account, from the application form or from the admin tick', () => {
     assert(tn.termsAcceptanceFrom(null) === null && tn.termsAcceptanceFrom({}) === null && tn.termsAcceptanceFrom({ contributor_terms: {} }) === null);
     const a = tn.termsAcceptanceFrom({ contributor_terms: { version: '2026-11-30', accepted_at: '2026-12-04T09:00:00Z' } });

@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
   const sent: string[] = [];
   const failed: string[] = [];
   for (const r of recipients) {
-    const ok = await sendEmail(r.email as string, TERMS_NOTICE_SUBJECT, termsNoticeHtml(greetingName(r.full_name)), WRITER_EMAIL_FROM);
+    const ok = await sendEmail(r.email as string, TERMS_NOTICE_SUBJECT, termsNoticeHtml(greetingName(r.full_name), r.id), WRITER_EMAIL_FROM);
     if (!ok) {
       failed.push(r.email as string);
       continue;

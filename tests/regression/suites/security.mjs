@@ -28,7 +28,7 @@ const PUBLIC = new Set([
   '/api/writer/apply', '/api/journalist/register', '/api/advertiser/register', '/api/outreach/unsubscribe', '/api/newsletter/confirm', '/api/newsletter/unsubscribe', '/api/article-moderation/unpublish', '/api/newsletter/social', '/api/csp-report',
   '/api/journalists/unsubscribe-reminders', '/api/admin-auth', '/api/admin-auth/logout', '/api/admin-auth/session',
   '/api/webhooks/stripe', '/api/webhooks/resend', '/api/advertiser/kyc/webhook', '/api/subscribe/success', '/api/advertiser/validate-ad',
-  '/api/me/subscription', '/api/account-notice',
+  '/api/me/subscription', '/api/account-notice', '/api/contributor-terms/accept',
 ]);
 
 async function req(p, opts = {}) {

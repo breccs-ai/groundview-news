@@ -37,7 +37,7 @@ type TermsRow = {
   name: string;
   email: string;
   notice_sent_at: string | null;
-  acceptance: { version: string; accepted_at: string; via: 'application' | 'admin' } | null;
+  acceptance: { version: string; accepted_at: string; via: 'application' | 'admin' | 'email' } | null;
 };
 
 type MonthSummary = {
@@ -299,8 +299,8 @@ export default function AdminJournalistsPage() {
         <h2 className="text-sm font-semibold text-gray-900">Contributor Terms notice</h2>
         <p className="text-xs text-gray-500 mt-1 mb-3">
           Emails approved writers who joined before the terms existed, asking them to read the{' '}
-          <a href="/contributor-terms" className="underline" target="_blank" rel="noreferrer">Contributor Terms</a> and reply
-          &ldquo;I accept&rdquo;. You see the recipients first. Nobody is emailed twice.
+          <a href="/contributor-terms" className="underline" target="_blank" rel="noreferrer">Contributor Terms</a> and press
+          &ldquo;I accept&rdquo; in the email. Their box below ticks by itself when they do. You see the recipients first. Nobody is emailed twice.
         </p>
         <button
           type="button"
@@ -340,7 +340,7 @@ export default function AdminJournalistsPage() {
                         />
                         <span className="text-xs text-gray-600">
                           {r.acceptance
-                            ? `${formatDate(r.acceptance.accepted_at)}${r.acceptance.via === 'admin' ? ' (recorded by you)' : ' (on application)'}`
+                            ? `${formatDate(r.acceptance.accepted_at)}${r.acceptance.via === 'admin' ? ' (recorded by you)' : r.acceptance.via === 'email' ? ' (pressed the button in the email)' : ' (on application)'}`
                             : 'Not yet'}
                         </span>
                       </label>

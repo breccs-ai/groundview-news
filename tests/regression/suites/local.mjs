@@ -673,6 +673,51 @@ export default async function run() {
     }
   }
 
+  // ---------- The "I accept" button in the Contributor Terms email records the acceptance by itself
+  {
+    const acPrefix = 'zz-termsaccept-' + Date.now();
+    const acToken = (id) => createHmac('sha256', UNSUB_SECRET).update('terms-accept:' + CTV + ':' + id).digest('hex');
+    const CTV = (fs.readFileSync(path.join(ROOT, 'lib', 'contributor-terms.ts'), 'utf8').match(/CONTRIBUTOR_TERMS_VERSION = '([^']+)'/) || [])[1];
+    const mkAcc = async (tag, role) => {
+      const email = `${acPrefix}-${tag}@example.com`;
+      const c = await sb.auth.admin.createUser({ email, password: 'Zz-' + Math.random().toString(36).slice(2) + 'Aa1!', email_confirm: true });
+      assert(!c.error, 'could not create the test user');
+      const ins = await sb.from('profiles').insert({ id: c.data.user.id, email, full_name: 'Zed ' + tag, role, roles: [role], subscription_status: 'active', subscription_tier: 'free', application_status: 'approved' });
+      assert(!ins.error, 'could not create the test profile: ' + (ins.error && ins.error.message));
+      return c.data.user.id;
+    };
+    const post = (u, t) => fetch(BASE + '/api/contributor-terms/accept', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ u, t }).toString() });
+    const accepted = async (id) => ((await sb.auth.admin.getUserById(id)).data.user.user_metadata || {}).contributor_terms;
+    try {
+      await test('terms accept link: opening the page records nothing; pressing the button records it; a wrong or foreign token and a non-writer change nothing', async () => {
+        assert(CTV, 'could not read the terms version');
+        const w = await mkAcc('writer', 'journalist'), other = await mkAcc('other', 'journalist'), adv = await mkAcc('adv', 'advertiser');
+        const page = await fetch(BASE + '/contributor-terms/accept?u=' + w + '&t=' + acToken(w));
+        assert(page.status === 200 && !(await accepted(w)), 'opening the link page must not record anything (mail scanners open every link)');
+        const bad = await post(w, 'f'.repeat(64));
+        assert(/done=invalid/.test(bad.headers.get('location') || '') && !(await accepted(w)), 'a wrong token must change nothing');
+        await post(w, acToken(other));
+        assert(!(await accepted(w)), 'another writer token must not record this writer');
+        await post(adv, acToken(adv));
+        assert(!(await accepted(adv)), 'a non-writer account must not be recorded');
+        const ok = await post(w, acToken(w));
+        assert(/done=accepted/.test(ok.headers.get('location') || ''), 'the right token should be accepted');
+        const rec = await accepted(w);
+        assert(rec && rec.via === 'email' && rec.version === CTV && rec.accepted_at, 'acceptance not recorded: ' + JSON.stringify(rec));
+        const row = ((await (await fetch(BASE + '/api/admin/writers/terms-status', { headers: { Cookie: sessionCookie } })).json()).rows || []).find((r) => r.id === w);
+        assert(row && row.acceptance && row.acceptance.via === 'email', 'the admin tick list should show it ticked: ' + JSON.stringify(row));
+      });
+    } finally {
+      const list = await sb.auth.admin.listUsers({ perPage: 1000 });
+      for (const u of (list.data && list.data.users) || []) {
+        if ((u.email || '').startsWith(acPrefix)) {
+          await sb.from('profiles').delete().eq('id', u.id);
+          await sb.auth.admin.deleteUser(u.id);
+        }
+      }
+    }
+  }
+
   await dropFixtureWriters();
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const fx = ((await sb.auth.admin.listUsers({ perPage: 1000 })).data.users || []).filter((u) => (u.email || '').startsWith('zz-fixture-writer-')).length;
