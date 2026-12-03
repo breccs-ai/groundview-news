@@ -32,6 +32,14 @@ type PendingApplication = {
   assigned_to?: { name: string; due_at: string } | null;
 };
 
+type TermsRow = {
+  id: string;
+  name: string;
+  email: string;
+  notice_sent_at: string | null;
+  acceptance: { version: string; accepted_at: string; via: 'application' | 'admin' } | null;
+};
+
 type MonthSummary = {
   start: string;
   end: string;
@@ -120,6 +128,38 @@ export default function AdminJournalistsPage() {
   const [termsBusy, setTermsBusy] = useState(false);
   const [termsNotice, setTermsNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
+  const [termsRows, setTermsRows] = useState<TermsRow[]>([]);
+  const [termsRowBusy, setTermsRowBusy] = useState<string | null>(null);
+
+  const loadTermsRows = async () => {
+    const res = await fetch('/api/admin/writers/terms-status', { credentials: 'include' });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) setTermsRows((body.rows || []) as TermsRow[]);
+  };
+
+  // Ticks (or unticks) that a writer accepted the terms, after their "I accept" reply.
+  const toggleAccepted = async (row: TermsRow) => {
+    const next = !row.acceptance;
+    const question = next
+      ? `Record that ${row.name} accepted the Contributor Terms?`
+      : `Remove the recorded acceptance for ${row.name}?`;
+    if (!window.confirm(question)) return;
+    setTermsRowBusy(row.id);
+    const res = await fetch('/api/admin/writers/terms-accept', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ journalist_id: row.id, accepted: next }),
+    });
+    const body = await res.json().catch(() => ({}));
+    setTermsRowBusy(null);
+    if (!res.ok) {
+      setTermsNotice({ kind: 'error', text: body.error || 'Could not save.' });
+      return;
+    }
+    void loadTermsRows();
+  };
+
   const sendTermsNotice = async () => {
     setTermsBusy(true);
     setTermsNotice(null);
@@ -158,6 +198,7 @@ export default function AdminJournalistsPage() {
       return;
     }
     const failed = (body.failed || []) as string[];
+    void loadTermsRows();
     setTermsNotice({
       kind: failed.length ? 'error' : 'ok',
       text: `Sent to ${(body.sent || []).length} writer(s).${failed.length ? ` Could not send to: ${failed.join(', ')}. Press the button again to retry those.` : ''}`,
@@ -166,6 +207,7 @@ export default function AdminJournalistsPage() {
 
   useEffect(() => {
     void loadPending();
+    void loadTermsRows();
   }, []);
 
   useEffect(() => {
@@ -268,6 +310,47 @@ export default function AdminJournalistsPage() {
         >
           {termsBusy ? 'Working…' : 'Send Contributor Terms notice'}
         </button>
+        {termsRows.length > 0 && (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-gray-50 border-b border-gray-200">
+                  <th className="text-left px-3 py-2 text-xs font-semibold uppercase text-gray-500">Writer</th>
+                  <th className="text-left px-3 py-2 text-xs font-semibold uppercase text-gray-500">Notice sent</th>
+                  <th className="text-left px-3 py-2 text-xs font-semibold uppercase text-gray-500">Accepted the terms</th>
+                </tr>
+              </thead>
+              <tbody>
+                {termsRows.map((r) => (
+                  <tr key={r.id} className="border-b border-gray-100">
+                    <td className="px-3 py-2">
+                      <p className="font-medium text-gray-900">{r.name}</p>
+                      <p className="text-xs text-gray-500">{r.email}</p>
+                    </td>
+                    <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{r.notice_sent_at ? formatDate(r.notice_sent_at) : '—'}</td>
+                    <td className="px-3 py-2">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(r.acceptance)}
+                          disabled={termsRowBusy === r.id}
+                          onChange={() => void toggleAccepted(r)}
+                          className="accent-green-700 h-4 w-4"
+                          aria-label={`Accepted the Contributor Terms: ${r.name}`}
+                        />
+                        <span className="text-xs text-gray-600">
+                          {r.acceptance
+                            ? `${formatDate(r.acceptance.accepted_at)}${r.acceptance.via === 'admin' ? ' (recorded by you)' : ' (on application)'}`
+                            : 'Not yet'}
+                        </span>
+                      </label>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         {termsNotice && (
           <p className={`text-sm mt-3 px-3 py-2 border rounded-sm ${termsNotice.kind === 'ok' ? 'bg-green-50 border-green-200 text-green-900' : 'bg-red-50 border-red-200 text-red-800'}`}>
             {termsNotice.text}

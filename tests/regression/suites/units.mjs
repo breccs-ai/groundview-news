@@ -611,6 +611,13 @@ export default async function run() {
     assert(tn.termsNoticeAlreadySent({}) === false && tn.termsNoticeAlreadySent(null) === false);
   });
 
+  await test('writers terms notice: acceptance is read from the account, from the application form or from the admin tick', () => {
+    assert(tn.termsAcceptanceFrom(null) === null && tn.termsAcceptanceFrom({}) === null && tn.termsAcceptanceFrom({ contributor_terms: {} }) === null);
+    const a = tn.termsAcceptanceFrom({ contributor_terms: { version: '2026-11-30', accepted_at: '2026-12-04T09:00:00Z' } });
+    assert(a && a.via === 'application' && a.version === '2026-11-30', 'the application form stores no "via", so it reads as application');
+    assert(tn.termsAcceptanceFrom({ contributor_terms: { version: 'x', accepted_at: '2026-12-04T09:00:00Z', via: 'admin' } }).via === 'admin');
+  });
+
   // ---- Unclaimed accounts: notice, then automatic deletion after 30 days with no response
   const unc = load('@/lib/unclaimed-accounts');
   await test('unclaimed accounts: wait 7 days, send one notice, delete 30 days later unless answered; profiles are never touched', () => {

@@ -628,6 +628,51 @@ export default async function run() {
     });
   }
 
+  // ---------- Admin tick list: who accepted the Contributor Terms
+  {
+    const tkPrefix = 'zz-termstick-' + Date.now();
+    const mkW = async (tag, role) => {
+      const email = `${tkPrefix}-${tag}@example.com`;
+      const c = await sb.auth.admin.createUser({ email, password: 'Zz-' + Math.random().toString(36).slice(2) + 'Aa1!', email_confirm: true });
+      assert(!c.error, 'could not create the test user');
+      const ins = await sb.from('profiles').insert({ id: c.data.user.id, email, full_name: 'Zed ' + tag, pen_name: 'Zed ' + tag, role, roles: [role], subscription_status: 'active', subscription_tier: 'free', application_status: 'approved' });
+      assert(!ins.error, 'could not create the test profile: ' + (ins.error && ins.error.message));
+      return c.data.user.id;
+    };
+    const adminPost = (path, payload) => fetch(BASE + path, { method: 'POST', headers: { ...JSON_H, Cookie: sessionCookie }, body: JSON.stringify(payload) });
+    try {
+      await test('terms tick list: refused without an admin session; the admin can tick and untick a writer; a non-writer account cannot be edited', async () => {
+        const w = await mkW('writer', 'journalist');
+        const notWriter = await mkW('reader', 'advertiser');
+        const noAdmin1 = await fetch(BASE + '/api/admin/writers/terms-status');
+        const noAdmin2 = await fetch(BASE + '/api/admin/writers/terms-accept', { method: 'POST', headers: JSON_H, body: JSON.stringify({ journalist_id: w, accepted: true }) });
+        assert(noAdmin1.status === 401 && noAdmin2.status === 401, 'both routes need an admin session: ' + noAdmin1.status + '/' + noAdmin2.status);
+        const rowOf = async () => ((await (await fetch(BASE + '/api/admin/writers/terms-status', { headers: { Cookie: sessionCookie } })).json()).rows || []).find((r) => r.id === w);
+        assert(await rowOf() && (await rowOf()).acceptance === null, 'a new writer starts as not accepted');
+        const on = await adminPost('/api/admin/writers/terms-accept', { journalist_id: w, accepted: true });
+        assert(on.status === 200, 'tick failed: ' + on.status);
+        const ticked = (await rowOf()).acceptance;
+        assert(ticked && ticked.via === 'admin' && ticked.accepted_at, 'the tick was not recorded: ' + JSON.stringify(ticked));
+        const off = await adminPost('/api/admin/writers/terms-accept', { journalist_id: w, accepted: false });
+        assert(off.status === 200 && (await rowOf()).acceptance === null, 'untick failed');
+        const bad = await adminPost('/api/admin/writers/terms-accept', { journalist_id: notWriter, accepted: true });
+        assert(bad.status === 404, 'a non-writer account must not be editable here, got ' + bad.status);
+        const meta = (await sb.auth.admin.getUserById(notWriter)).data.user.user_metadata || {};
+        assert(!meta.contributor_terms, 'the non-writer account was changed');
+        const invalid = await adminPost('/api/admin/writers/terms-accept', { journalist_id: w, accepted: 'yes' });
+        assert(invalid.status === 400, 'a non-boolean value must be refused, got ' + invalid.status);
+      });
+    } finally {
+      const list = await sb.auth.admin.listUsers({ perPage: 1000 });
+      for (const u of (list.data && list.data.users) || []) {
+        if ((u.email || '').startsWith(tkPrefix)) {
+          await sb.from('profiles').delete().eq('id', u.id);
+          await sb.auth.admin.deleteUser(u.id);
+        }
+      }
+    }
+  }
+
   await dropFixtureWriters();
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const fx = ((await sb.auth.admin.listUsers({ perPage: 1000 })).data.users || []).filter((u) => (u.email || '').startsWith('zz-fixture-writer-')).length;

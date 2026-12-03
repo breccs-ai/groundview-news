@@ -29,6 +29,21 @@ export function greetingName(fullName: string | null | undefined): string {
   return TITLES.has(words[0].toLowerCase().replace(/\.$/, '')) && words.length > 1 ? words.slice(0, 2).join(' ') : words[0];
 }
 
+/**
+ * Where a writer's acceptance of the Contributor Terms is kept: user_metadata.contributor_terms.
+ * New applicants get it automatically from the application form; for writers who joined earlier the admin ticks the box
+ * on the Journalists page after their "I accept" reply.
+ */
+export const TERMS_ACCEPT_META_KEY = 'contributor_terms';
+
+export type TermsAcceptance = { version: string; accepted_at: string; via: 'application' | 'admin' };
+
+export function termsAcceptanceFrom(meta: Record<string, unknown> | null | undefined): TermsAcceptance | null {
+  const raw = (meta && (meta as Record<string, unknown>)[TERMS_ACCEPT_META_KEY]) as Partial<TermsAcceptance> | undefined;
+  if (!raw || typeof raw !== 'object' || !raw.accepted_at) return null;
+  return { version: String(raw.version || ''), accepted_at: String(raw.accepted_at), via: raw.via === 'admin' ? 'admin' : 'application' };
+}
+
 export const TERMS_NOTICE_SUBJECT = 'Ground View News: our Contributor Terms (please confirm)';
 
 export function termsNoticeHtml(name: string): string {
