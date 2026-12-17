@@ -160,6 +160,53 @@ export default function AdminJournalistsPage() {
     void loadTermsRows();
   };
 
+  // Reminders to approved writers: the terms not yet accepted, and approved articles still waiting to be published.
+  const [remindBusy, setRemindBusy] = useState<string | null>(null);
+  const [remindNotice, setRemindNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const sendReminder = async (kind: 'terms' | 'publish') => {
+    setRemindBusy(kind);
+    setRemindNotice(null);
+    const post = (payload: object) =>
+      fetch('/api/admin/writers/reminders', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, ...payload }),
+      });
+    const preview = await post({ dry_run: true });
+    const pv = await preview.json().catch(() => ({}));
+    if (!preview.ok) {
+      setRemindNotice({ kind: 'error', text: pv.error || 'Could not prepare the list.' });
+      setRemindBusy(null);
+      return;
+    }
+    const would = (pv.would_send || []) as Array<{ name: string; email: string; detail: string }>;
+    if (would.length === 0) {
+      setRemindNotice({ kind: 'ok', text: 'Nobody needs this reminder right now (or they were reminded in the last 7 days).' });
+      setRemindBusy(null);
+      return;
+    }
+    const NL = String.fromCharCode(10);
+    const lines = would.map((w) => `${w.name} (${w.email})${w.detail ? ': ' + w.detail : ''}`).join(NL);
+    if (!window.confirm(`Send this reminder to ${would.length} writer(s)?${NL}${NL}${lines}${NL}${NL}A copy goes to info@groundviewnews.com.`)) {
+      setRemindBusy(null);
+      return;
+    }
+    const res = await post({});
+    const body = await res.json().catch(() => ({}));
+    setRemindBusy(null);
+    if (!res.ok && !body.failed) {
+      setRemindNotice({ kind: 'error', text: body.error || 'Sending failed.' });
+      return;
+    }
+    const failed = (body.failed || []) as string[];
+    setRemindNotice({
+      kind: failed.length ? 'error' : 'ok',
+      text: `Sent to ${(body.sent || []).length} writer(s).${failed.length ? ` Could not send to: ${failed.join(', ')}. Press the button again to retry those.` : ''}`,
+    });
+  };
+
   const sendTermsNotice = async () => {
     setTermsBusy(true);
     setTermsNotice(null);
@@ -310,6 +357,34 @@ export default function AdminJournalistsPage() {
         >
           {termsBusy ? 'Working…' : 'Send Contributor Terms notice'}
         </button>
+        <div className="mt-4 pt-4 border-t border-gray-100">
+          <p className="text-xs text-gray-500 mb-2">
+            Reminders. You see the recipients first, and nobody is chased more than once a week.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={remindBusy !== null}
+              onClick={() => void sendReminder('terms')}
+              className="px-4 py-2 text-sm font-semibold bg-white border border-gray-300 text-gray-900 rounded-sm hover:border-gray-500 disabled:opacity-50"
+            >
+              {remindBusy === 'terms' ? 'Working…' : 'Remind writers who have not accepted the terms'}
+            </button>
+            <button
+              type="button"
+              disabled={remindBusy !== null}
+              onClick={() => void sendReminder('publish')}
+              className="px-4 py-2 text-sm font-semibold bg-white border border-gray-300 text-gray-900 rounded-sm hover:border-gray-500 disabled:opacity-50"
+            >
+              {remindBusy === 'publish' ? 'Working…' : 'Nudge writers with an approved article not yet published'}
+            </button>
+          </div>
+          {remindNotice && (
+            <p className={`text-sm mt-3 px-3 py-2 border rounded-sm ${remindNotice.kind === 'ok' ? 'bg-green-50 border-green-200 text-green-900' : 'bg-red-50 border-red-200 text-red-800'}`}>
+              {remindNotice.text}
+            </p>
+          )}
+        </div>
         {termsRows.length > 0 && (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-sm">

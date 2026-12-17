@@ -596,6 +596,22 @@ export default async function run() {
   });
   // ---- Bot filtering for ad and article counts, and the Contributor Terms
   const botd = load('@/lib/bot-detection');
+  // ---- Writer reminders (terms not yet accepted, approved article not yet published)
+  const wr = load('@/lib/writer-reminders');
+  await test('writer reminders: one per week, say what they should, escape names and titles, and point never-signed-in writers to sign in', () => {
+    const now = new Date('2026-12-17T10:00:00Z');
+    const v = load('@/lib/contributor-terms').CONTRIBUTOR_TERMS_VERSION;
+    assert(wr.termsReminderRecentlySent({ contributor_terms_reminder: { version: v, sent_at: '2026-12-14T10:00:00Z' } }, now) === true, 'a reminder 3 days ago is recent');
+    assert(wr.termsReminderRecentlySent({ contributor_terms_reminder: { version: v, sent_at: '2026-12-01T10:00:00Z' } }, now) === false, 'a reminder 16 days ago is not');
+    assert(wr.termsReminderRecentlySent({}, now) === false && wr.termsReminderRecentlySent(null, now) === false);
+    assert(wr.publishNudgeRecentlySent({ publish_nudges: { a1: '2026-12-15T10:00:00Z' } }, 'a1', now) === true && wr.publishNudgeRecentlySent({ publish_nudges: { a1: '2026-12-15T10:00:00Z' } }, 'a2', now) === false, 'nudges are tracked per article');
+    const t = wr.termsReminderHtml({ name: '<b>x</b>', userId: 'w1', neverSignedIn: true });
+    assert(!t.includes('<b>x</b>') && t.includes('/contributor-terms/accept?u=w1') && /not signed in/.test(t) && /journalists\/login/.test(t) && /not marketing/.test(t), 'terms reminder content');
+    assert(!/not signed in/.test(wr.termsReminderHtml({ name: 'A', userId: 'w1', neverSignedIn: false })), 'only never-signed-in writers get the sign-in pointer');
+    const p = wr.publishNudgeHtml({ name: 'A', articleTitle: '<i>T</i>', approvedOn: '7 December 2026' });
+    assert(!p.includes('<i>T</i>') && /Publish Now/.test(p) && /7 December 2026/.test(p) && /publish it for you/.test(p) && /journalists\/dashboard/.test(p), 'publish nudge content');
+  });
+
   // ---- Retired duplicate articles: one list drives the redirects and keeps them out of every article list
   await test('retired article copies: every one redirects to the kept article and is excluded from article lists', async () => {
     const list = JSON.parse((await import('node:fs')).readFileSync('lib/retired-article-slugs.json', 'utf8'));

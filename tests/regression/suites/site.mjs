@@ -54,6 +54,18 @@ export default async function run() {
     assert(missing.length === 0, missing.join(', '));
   }, { level: 'warn', severity: 'low' });
 
+  await test('account pages are kept out of search results and the public application form has its own canonical (Search Console reports pages with neither as duplicates)', async () => {
+    const bad = [];
+    for (const p of ['/advertiser/login', '/advertiser/register', '/journalists/login', '/dashboard']) {
+      const r = await fetch(BASE + p, { redirect: 'manual' });
+      const text = r.status === 200 ? await r.text() : '';
+      if (r.status === 200 && !/name="robots" content="[^"]*noindex/i.test(text)) bad.push(p + ' (needs noindex)');
+    }
+    const apply = await (await fetch(BASE + '/write-for-us/apply')).text();
+    if (!canonical(apply)) bad.push('/write-for-us/apply (needs a canonical)');
+    assert(bad.length === 0, bad.join(', '));
+  }, { level: 'warn', severity: 'low' });
+
   await test('every page has exactly one <h1>', () => {
     const bad = Object.entries(pageData).filter(([, r]) => r.status === 200 && h1Count(r.text) !== 1).map(([p, r]) => `${p}=${h1Count(r.text)}`);
     assert(bad.length === 0, bad.join(', '));

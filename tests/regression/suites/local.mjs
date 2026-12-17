@@ -718,6 +718,52 @@ export default async function run() {
     }
   }
 
+  // ---------- Writer reminders (dry runs only: no real writer is emailed)
+  {
+    const rmPrefix = 'zz-reminder-' + Date.now();
+    const mkRm = async (tag, meta) => {
+      const email = `${rmPrefix}-${tag}@example.com`;
+      const c = await sb.auth.admin.createUser({ email, password: 'Zz-' + Math.random().toString(36).slice(2) + 'Aa1!', email_confirm: true, user_metadata: meta });
+      assert(!c.error, 'could not create the test user');
+      const ins = await sb.from('profiles').insert({ id: c.data.user.id, email, full_name: 'Zed ' + tag, pen_name: 'Zed ' + tag, role: 'journalist', roles: ['journalist'], subscription_status: 'active', subscription_tier: 'free', application_status: 'approved' });
+      assert(!ins.error, 'could not create the test profile: ' + (ins.error && ins.error.message));
+      return { id: c.data.user.id, email };
+    };
+    const CTV = (fs.readFileSync(path.join(ROOT, 'lib', 'contributor-terms.ts'), 'utf8').match(/CONTRIBUTOR_TERMS_VERSION = '([^']+)'/) || [])[1];
+    const dry = async (kind, emails) => (await fetch(BASE + '/api/admin/writers/reminders', { method: 'POST', headers: { ...JSON_H, Cookie: sessionCookie }, body: JSON.stringify({ kind, dry_run: true, emails }) })).json();
+    try {
+      await test('writer reminders: refused without an admin session; a bad kind is refused; the dry run picks only notified writers who have not accepted and were not reminded this week', async () => {
+        const noAdmin = await fetch(BASE + '/api/admin/writers/reminders', { method: 'POST', headers: JSON_H, body: JSON.stringify({ kind: 'terms', dry_run: true }) });
+        assert(noAdmin.status === 401, 'admin only, got ' + noAdmin.status);
+        const bad = await fetch(BASE + '/api/admin/writers/reminders', { method: 'POST', headers: { ...JSON_H, Cookie: sessionCookie }, body: JSON.stringify({ kind: 'spam' }) });
+        assert(bad.status === 400, 'an unknown kind must be refused, got ' + bad.status);
+        const notice = { contributor_terms_notice: { version: CTV, sent_at: '2026-12-03T05:00:00Z' } };
+        const due = await mkRm('due', notice);
+        const accepted = await mkRm('accepted', { ...notice, contributor_terms: { version: CTV, accepted_at: '2026-12-04T09:00:00Z', via: 'email' } });
+        const notNotified = await mkRm('notnotified', {});
+        const recent = await mkRm('recent', { ...notice, contributor_terms_reminder: { version: CTV, sent_at: new Date().toISOString() } });
+        const list = await dry('terms', [due.email, accepted.email, notNotified.email, recent.email]);
+        const emails = (list.would_send || []).map((w) => w.email);
+        assert(list.dry_run === true && emails.length === 1 && emails[0] === due.email, 'only the notified, unaccepted, not-recently-reminded writer is due: ' + JSON.stringify(list));
+        assert((list.would_send[0].detail || '').includes('never signed in'), 'a writer who never signed in is marked as such');
+        const staff = await dry('terms', ['stanleynyadzayo@icloud.com']);
+        assert((staff.would_send || []).length === 0, 'the staff byline must never be emailed');
+        const pub = await dry('publish', [due.email]);
+        assert(pub.dry_run === true && Array.isArray(pub.would_send) && pub.would_send.length === 0, 'no approved article waiting for the fixture: ' + JSON.stringify(pub));
+        const m = (await sb.auth.admin.getUserById(due.id)).data.user.user_metadata || {};
+        assert(!m.contributor_terms_reminder, 'a dry run must not mark anyone as reminded');
+      });
+    } finally {
+      const list = await sb.auth.admin.listUsers({ perPage: 1000 });
+      for (const u of (list.data && list.data.users) || []) {
+        if ((u.email || '').startsWith(rmPrefix)) {
+          await sb.from('profiles').delete().eq('id', u.id);
+          await sb.auth.admin.deleteUser(u.id);
+        }
+      }
+    }
+  }
+
   await dropFixtureWriters();
   await test('cleanup: no test articles or suppression rows were left in the database', async () => {
     const fx = ((await sb.auth.admin.listUsers({ perPage: 1000 })).data.users || []).filter((u) => (u.email || '').startsWith('zz-fixture-writer-')).length;
