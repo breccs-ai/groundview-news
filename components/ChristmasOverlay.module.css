@@ -1,0 +1,46 @@
+.snow {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 20;
+}
+
+.snow span {
+  position: absolute;
+  top: -12px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #bad1e5;
+  box-shadow: 0 0 2px #fff;
+  opacity: .58;
+  animation: fall linear infinite;
+}
+
+.snow span:nth-child(even) {
+  animation-direction: normal;
+  --drift: -1;
+}
+
+.snow span:nth-child(5n) {
+  width: 8px !important;
+  border-radius: 0;
+  background: #b89a56;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+
+@keyframes fall {
+  0% { transform: translateY(0); }
+  33% { transform: translate(calc(18px * var(--drift, 1)), 33vh); }
+  70% { transform: translate(calc(-12px * var(--drift, 1)), 70vh); }
+  100% { transform: translateY(calc(100vh + 24px)); }
+}
+
+@media (max-width: 700px) {
+  .snow span:nth-child(n+9) { display: none; }
+}
+
+@media print, (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .snow { display: none; }
+}

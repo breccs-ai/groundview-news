@@ -171,7 +171,7 @@ export default function RemunerationPanel() {
               Ground View News sets aside {data.summary.share_percent}% of net advertising revenue for writers.
               Your share is based on meaningful reader engagement with your published work, so earnings vary with
               advertising income and article performance and are never guaranteed. If no advertising revenue is
-              received in a month, no payment is due for that month. Each month's earnings can be requested
+              received in a month, no payment is due for that month. Each month&apos;s earnings can be requested
               {data.summary.hold_days ?? 30} days after that month ends, so that any advertiser refunds have settled.
             </p>
             <p>

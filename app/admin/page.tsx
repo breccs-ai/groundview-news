@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { isAdminAuthenticated } from '@/lib/admin-auth';
 import { Eye, EyeOff, Lock, TriangleAlert as AlertTriangle } from 'lucide-react';
 
@@ -125,9 +126,9 @@ export default function AdminLoginPage() {
         </div>
 
         <p className="mt-6 text-center">
-          <a href="/" className="text-xs text-gray-600 hover:text-gray-400 transition-colors">
+          <Link href="/" className="text-xs text-gray-600 hover:text-gray-400 transition-colors">
             ← Return to website
-          </a>
+          </Link>
         </p>
       </div>
     </div>

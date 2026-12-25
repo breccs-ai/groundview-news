@@ -23,7 +23,7 @@ export default function FooterSubscribeNudge() {
           className="underline underline-offset-2 hover:text-white transition-colors"
           style={{ color: '#d4a017' }}
         >
-          Get the week's top stories
+          Get the week&apos;s top stories
         </Link>
       </div>
     </div>

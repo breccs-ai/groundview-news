@@ -1,0 +1,48 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import styles from './ChristmasOverlay.module.css';
+
+const expires = Date.parse('2027-01-02T00:00:00Z');
+
+export default function ChristmasOverlay() {
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    let timer: number;
+    function cleanup() {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pageshow', refresh);
+    }
+    function refresh() {
+      window.clearTimeout(timer);
+      const remaining = expires - Date.now();
+      setActive(remaining > 0 && !document.hidden);
+      if (remaining <= 0) {
+        cleanup();
+        return;
+      }
+      timer = window.setTimeout(refresh, Math.min(remaining, 2147483647));
+    }
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pageshow', refresh);
+    refresh();
+    return cleanup;
+  }, []);
+
+  if (!active) return null;
+
+  return (
+    <div className={styles.snow} aria-hidden="true">
+      {Array.from({ length: 20 }, (_, i) => (
+        <span key={i} style={{
+          left: ((i * 37 + 2) % 100) + '%',
+          width: 2 + i % 3,
+          animationDuration: (16 + i * 7 % 13) + 's',
+          animationDelay: -(i * 5.73 % (16 + i * 7 % 13)) + 's',
+        }} />
+      ))}
+    </div>
+  );
+}

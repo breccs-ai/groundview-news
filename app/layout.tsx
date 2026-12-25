@@ -1,6 +1,7 @@
 import './fonts.css';
 import './globals.css';
 import type { Metadata } from 'next';
+import ChristmasOverlay from '@/components/ChristmasOverlay';
 import CookieConsent from '@/components/CookieConsent';
 import { SubscriptionProvider } from '@/components/SubscriptionProvider';
 import { ActiveCategoriesProvider } from '@/components/ActiveCategoriesProvider';
@@ -47,6 +48,7 @@ export default async function RootLayout({
             <GoogleReturnCatcher />
             {children}
             <CookieConsent />
+            <ChristmasOverlay />
           </SubscriptionProvider>
         </ActiveCategoriesProvider>
       </body>
