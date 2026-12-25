@@ -612,6 +612,28 @@ export default async function run() {
     assert(!p.includes('<i>T</i>') && /Publish Now/.test(p) && /7 December 2026/.test(p) && /publish it for you/.test(p) && /journalists\/dashboard/.test(p), 'publish nudge content');
   });
 
+  // ---- Content-Security-Policy: enforced in production, report-only in development
+  await test('content security policy: enforced in production with the Cloudflare check allowed, report-only in development, violations still reported', async () => {
+    const req = (await import('node:module')).createRequire(import.meta.url);
+    const read = async (env) => {
+      const saved = process.env.NODE_ENV;
+      process.env.NODE_ENV = env;
+      try {
+        delete req.cache[req.resolve('../../../next.config.js')];
+        const cfg = req('../../../next.config.js');
+        const headers = (await cfg.headers())[0].headers;
+        return Object.fromEntries(headers.map((h) => [h.key, h.value]));
+      } finally { process.env.NODE_ENV = saved; }
+    };
+    const prod = await read('production');
+    assert(prod['Content-Security-Policy'] && !prod['Content-Security-Policy-Report-Only'], 'production must send an enforced policy');
+    const csp = prod['Content-Security-Policy'];
+    for (const needle of ["default-src 'self'", 'https://challenges.cloudflare.com', 'vnpwmgfxxfmjdebqrdhi.supabase.co', 'youtube-nocookie.com', "frame-ancestors 'self'", "object-src 'none'", 'report-uri /api/csp-report']) assert(csp.includes(needle), 'policy is missing: ' + needle);
+    assert(!/unsafe-eval/.test(csp), 'eval must not be allowed');
+    const dev = await read('development');
+    assert(dev['Content-Security-Policy-Report-Only'] && !dev['Content-Security-Policy'], 'development stays report-only');
+  });
+
   // ---- Retired duplicate articles: one list drives the redirects and keeps them out of every article list
   await test('retired article copies: every one redirects to the kept article and is excluded from article lists', async () => {
     const list = JSON.parse((await import('node:fs')).readFileSync('lib/retired-article-slugs.json', 'utf8'));

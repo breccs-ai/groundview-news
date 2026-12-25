@@ -23,10 +23,11 @@ const nextConfig = {
   },
   // Baseline browser protections on every response.
   //
-  // The Content-Security-Policy is REPORT-ONLY: browsers apply it to nothing, they only report
-  // what it would have blocked to /api/csp-report (see the Vercel logs, lines starting
-  // "[csp-report]"). It is deliberately not enforced yet. Review the reports for a few weeks,
-  // adjust the lists below, then rename the header to Content-Security-Policy to enforce it.
+  // The Content-Security-Policy is ENFORCED on the live site (since 25 Dec 2026, after nine days
+  // with no violation reports). Browsers block anything outside the lists below and still report
+  // it to /api/csp-report (see the Vercel logs, lines starting "[csp-report]"). In development it
+  // stays report-only, because the dev server needs eval() for hot reload. If something legitimate
+  // is blocked after a change, add its address to the right list below (see docs in the lists).
   // 'unsafe-inline' for scripts and styles is needed today because Next.js injects inline scripts
   // and the pages use inline styles; moving to per-request nonces is the step that makes the
   // policy strong, and it is a larger change to make after the reports are reviewed.
@@ -54,7 +55,10 @@ const nextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          { key: 'Content-Security-Policy-Report-Only', value: csp },
+          {
+            key: process.env.NODE_ENV === 'production' ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only',
+            value: csp,
+          },
         ],
       },
     ];
