@@ -55,3 +55,24 @@
 @media print, (forced-colors: active) {
   :global(body):has(.snow) :global(.site-masthead)::after { display: none; }
 }
+
+.visitor {
+  position: absolute;
+  top: 2px;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: bottom center;
+  animation: greet ease-in-out both;
+}
+
+@keyframes greet {
+  0%, 100% { opacity: 0; transform: translateY(6px) scale(.8); }
+  12%, 86% { opacity: 1; transform: none; }
+  28% { transform: rotate(-8deg); }
+  43% { transform: rotate(6deg); }
+  58% { transform: none; }
+}
+
+@media print, (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .visitor { display: none; }
+}

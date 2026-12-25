@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { Snowflake } from 'lucide-react';
+import ChristmasVisitor from './ChristmasVisitor';
 import styles from './ChristmasOverlay.module.css';
 
 const expires = Date.parse('2027-01-02T00:00:00Z');
 
 export default function ChristmasOverlay() {
+  const [expired, setExpired] = useState(true);
   const [active, setActive] = useState(false);
 
   useEffect(() => {
@@ -19,6 +21,7 @@ export default function ChristmasOverlay() {
     function refresh() {
       window.clearTimeout(timer);
       const remaining = expires - Date.now();
+      setExpired(remaining <= 0);
       setActive(remaining > 0 && !document.hidden);
       if (remaining <= 0) {
         cleanup();
@@ -32,10 +35,12 @@ export default function ChristmasOverlay() {
     return cleanup;
   }, []);
 
-  if (!active) return null;
+  if (expired) return null;
 
   return (
-    <div className={styles.snow} aria-hidden="true">
+    <>
+    <ChristmasVisitor />
+    {active && <div className={styles.snow} aria-hidden="true">
       {Array.from({ length: 28 }, (_, i) => (
         <span key={i} style={{
           left: ((i * 37 + 2) % 100) + '%',
@@ -46,6 +51,7 @@ export default function ChristmasOverlay() {
           {i % 2 === 0 && <Snowflake size="100%" strokeWidth={1.6} />}
         </span>
       ))}
-    </div>
+    </div>}
+    </>
   );
 }
