@@ -138,7 +138,7 @@ export default function Navbar() {
   return (
     <>
       <header
-        className={`sticky top-0 z-50 transition-shadow duration-200 ${scrolled ? 'shadow-lg' : ''}`}
+        className={`site-masthead sticky top-0 z-50 transition-shadow duration-200 ${scrolled ? 'shadow-lg' : ''}`}
         style={{ backgroundColor: NAVY }}
       >
         <div className="max-w-7xl mx-auto px-4 md:px-8">

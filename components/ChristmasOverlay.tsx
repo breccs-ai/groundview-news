@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Snowflake } from 'lucide-react';
 import styles from './ChristmasOverlay.module.css';
 
 const expires = Date.parse('2027-01-02T00:00:00Z');
@@ -35,13 +36,15 @@ export default function ChristmasOverlay() {
 
   return (
     <div className={styles.snow} aria-hidden="true">
-      {Array.from({ length: 20 }, (_, i) => (
+      {Array.from({ length: 28 }, (_, i) => (
         <span key={i} style={{
           left: ((i * 37 + 2) % 100) + '%',
-          width: 2 + i % 3,
+          width: i % 2 === 0 ? 15 + i % 7 : i % 4 === 1 ? 12 : 5,
           animationDuration: (16 + i * 7 % 13) + 's',
           animationDelay: -(i * 5.73 % (16 + i * 7 % 13)) + 's',
-        }} />
+        }}>
+          {i % 2 === 0 && <Snowflake size="100%" strokeWidth={1.6} />}
+        </span>
       ))}
     </div>
   );

@@ -1,3 +1,12 @@
+/* Keep the lights anchored to the masthead without changing its height. */
+:global(body):has(.snow) :global(.site-masthead)::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -7px;
+  height: 22px;
+  background: url('./christmas-lights.svg') repeat-x center;
+  pointer-events: none;
+}
 .snow {
   position: fixed;
   inset: 0;
@@ -9,27 +18,24 @@
 
 .snow span {
   position: absolute;
-  top: -12px;
+  top: -22px;
   aspect-ratio: 1;
-  border-radius: 50%;
-  background: #bad1e5;
-  box-shadow: 0 0 2px #fff;
-  opacity: .58;
+  color: #5699c8;
+  opacity: .53;
   animation: fall linear infinite;
 }
 
 .snow span:nth-child(even) {
-  animation-direction: normal;
   --drift: -1;
+  border-radius: 50%;
+  background: #89bde1;
 }
 
-.snow span:nth-child(5n) {
-  width: 8px !important;
-  border-radius: 0;
-  background: #b89a56;
+.snow span:nth-child(4n+2) {
+  opacity: .75;
+  background: #d7a326;
   clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
 }
-
 @keyframes fall {
   0% { transform: translateY(0); }
   33% { transform: translate(calc(18px * var(--drift, 1)), 33vh); }
@@ -38,9 +44,14 @@
 }
 
 @media (max-width: 700px) {
-  .snow span:nth-child(n+9) { display: none; }
+  .snow span { scale: .82; }
+  .snow span:nth-child(n+13) { display: none; }
 }
 
 @media print, (prefers-reduced-motion: reduce), (forced-colors: active) {
   .snow { display: none; }
+}
+
+@media print, (forced-colors: active) {
+  :global(body):has(.snow) :global(.site-masthead)::after { display: none; }
 }
