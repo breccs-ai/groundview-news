@@ -13,7 +13,10 @@ import remarkParse from 'remark-parse';
 import type { Components } from 'react-markdown';
 import type { ArticleBody, ArticleImage } from '@/lib/supabase';
 import { storedBodyToEditorMarkdown } from '@/lib/article-markdown';
+import { parseArticleEmbed } from '@/lib/article-embeds';
 import AdSlot from '@/components/ads/AdSlot';
+import NewsletterSignup from '@/components/NewsletterSignup';
+import VentureSpotlightCard from '@/components/VentureSpotlightCard';
 
 type Props = {
   body: ArticleBody;
@@ -21,6 +24,11 @@ type Props = {
   injectMidAd?: boolean;
   /** Images to insert through the body. The hero image is rendered by the page. */
   inlineImages?: ArticleImage[];
+  /**
+   * Show the working sign-up form for a [[newsletter]] marker. Off by default because the editor previews sit
+   * inside a <form> of their own, and forms cannot be nested; previews show a placeholder instead.
+   */
+  liveNewsletter?: boolean;
 };
 
 const GEORGIA = { fontFamily: "Georgia, 'Times New Roman', serif" };
@@ -33,7 +41,8 @@ function replaceEmDashes(content: string): string {
 function buildMarkdownComponents(
   paragraphStartLines: number[],
   injectMidAd?: boolean,
-  imagePlacements: Array<{ afterParagraph: number; image: ArticleImage }> = []
+  imagePlacements: Array<{ afterParagraph: number; image: ArticleImage }> = [],
+  liveNewsletter?: boolean
 ): Components {
   return {
     // The page already has its own h1 (the article title). A "# Heading" inside the body
@@ -101,6 +110,26 @@ function buildMarkdownComponents(
       </h4>
     ),
     p: ({ node, children, ...props }) => {
+      // A paragraph that is nothing but an embed marker becomes the component it names.
+      const only = node?.children.length === 1 ? node.children[0] : null;
+      const embed = only?.type === 'text' ? parseArticleEmbed(only.value) : null;
+      if (embed?.type === 'venture') {
+        return <VentureSpotlightCard variant={embed.venture} className="my-10" />;
+      }
+      if (embed?.type === 'newsletter') {
+        return (
+          <div className="my-10 font-sans">
+            {liveNewsletter ? (
+              <NewsletterSignup variant="inline" />
+            ) : (
+              <div className="rounded-sm border border-dashed border-gray-300 bg-gray-50 p-6 text-sm text-gray-600">
+                The newsletter sign-up box appears here.
+              </div>
+            )}
+          </div>
+        );
+      }
+
       // Pure lookup — no state mutated during render, so server and client
       // (and React Strict Mode's double-render) always agree. -1 means this
       // <p> is nested inside a blockquote/list, not a top-level paragraph;
@@ -352,6 +381,7 @@ type MarkdownInnerProps = {
   wrapperClassName?: string;
   injectMidAd?: boolean;
   inlineImages?: ArticleImage[];
+  liveNewsletter?: boolean;
 };
 
 /**
@@ -361,15 +391,19 @@ type MarkdownInnerProps = {
  * a pure, single computation per markdown string rather than a counter
  * mutated during render (which is what caused the hydration mismatch this
  * replaced: React explicitly disallows reading/writing refs during render).
+ *
+ * Embed markers are left out: they are not prose, so they must not shift where the ad and the images land.
  */
 function getTopLevelParagraphLines(markdown: string): number[] {
   const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as {
     children?: Array<{ type?: string; position?: { start?: { line?: number } } }>;
   };
+  const source = markdown.split('\n');
   const lines: number[] = [];
   for (const child of tree.children || []) {
-    if (child.type === 'paragraph' && typeof child.position?.start?.line === 'number') {
-      lines.push(child.position.start.line);
+    const line = child.position?.start?.line;
+    if (child.type === 'paragraph' && typeof line === 'number' && !parseArticleEmbed(source[line - 1] ?? '')) {
+      lines.push(line);
     }
   }
   return lines;
@@ -385,7 +419,7 @@ function countMarkdownParagraphs(markdown: string): number {
         inFence = !inFence;
         return false;
       }
-      if (inFence || !block) return false;
+      if (inFence || !block || parseArticleEmbed(block)) return false;
       return !/^(#{1,6}\s|>|[-*+]\s|\d+\.\s|---+$|!\[|<)/.test(block);
     }).length;
 }
@@ -416,6 +450,7 @@ export function MarkdownBodyContent({
   wrapperClassName,
   injectMidAd,
   inlineImages = [],
+  liveNewsletter,
 }: MarkdownInnerProps) {
   const displayMarkdown = replaceEmDashes(markdown);
   const paragraphStartLines = useMemo(
@@ -428,8 +463,8 @@ export function MarkdownBodyContent({
   );
 
   const components = useMemo(
-    () => buildMarkdownComponents(paragraphStartLines, injectMidAd, imagePlacements),
-    [paragraphStartLines, injectMidAd, imagePlacements],
+    () => buildMarkdownComponents(paragraphStartLines, injectMidAd, imagePlacements, liveNewsletter),
+    [paragraphStartLines, injectMidAd, imagePlacements, liveNewsletter],
   );
 
   return (
@@ -448,7 +483,7 @@ export function MarkdownBodyContent({
   );
 }
 
-export default function ArticleBodyRenderer({ body, injectMidAd, inlineImages = [] }: Props) {
+export default function ArticleBodyRenderer({ body, injectMidAd, inlineImages = [], liveNewsletter }: Props) {
   const markdown = storedBodyToEditorMarkdown(body as unknown).trim();
 
   if (!markdown) {
@@ -460,6 +495,7 @@ export default function ArticleBodyRenderer({ body, injectMidAd, inlineImages = 
       markdown={markdown}
       injectMidAd={injectMidAd}
       inlineImages={inlineImages}
+      liveNewsletter={liveNewsletter}
     />
   );
 }

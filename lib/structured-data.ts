@@ -1,5 +1,7 @@
 import { articleCanonicalUrl, getPublicSiteOrigin } from '@/lib/article-public-url';
 
+const PUBLICATION_NAME = 'Ground View News';
+
 type ArticleForSchema = {
   title: string;
   slug: string;
@@ -28,11 +30,14 @@ export function newsArticleJsonLd(article: ArticleForSchema, imageUrls: string[]
     datePublished: article.published_at || undefined,
     dateModified: article.published_at || undefined,
     author: article.author_name
-      ? { '@type': 'Person', name: article.author_name }
+      ? article.author_name === PUBLICATION_NAME
+        ? // A newsroom byline is the publication itself, not a person.
+          { '@type': 'Organization', name: PUBLICATION_NAME, url: getPublicSiteOrigin() }
+        : { '@type': 'Person', name: article.author_name }
       : undefined,
     publisher: {
       '@type': 'Organization',
-      name: 'Ground View News',
+      name: PUBLICATION_NAME,
       url: getPublicSiteOrigin(),
     },
     mainEntityOfPage: { '@type': 'WebPage', '@id': url },
