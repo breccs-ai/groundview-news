@@ -20,7 +20,7 @@ import SubscriptionPromptBanner from '@/components/SubscriptionPromptBanner';
 import EarlyAccessBanner from '@/components/EarlyAccessBanner';
 import { READER_SUBSCRIPTIONS_ENABLED } from '@/lib/feature-flags';
 import { articleDescription } from '@/lib/article-description';
-import { getArticleBySlug, getPublishedArticles } from '@/lib/supabase';
+import { getArticleBySlug, getCategoryMeta, getPublishedArticles } from '@/lib/supabase';
 import type { ArticleImage } from '@/lib/supabase';
 import { articleCanonicalUrl } from '@/lib/article-public-url';
 import { DEFAULT_SHARE_IMAGE } from '@/lib/share-image';
@@ -88,7 +88,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       url: articleCanonicalUrl(slug),
       siteName: 'Ground View News',
       locale: 'en_GB',
-      section: article.label || undefined,
+      section: article.category ? getCategoryMeta(article.category).label : undefined,
       publishedTime: article.published_at,
       authors: article.author_name ? [article.author_name] : undefined,
       images: shareImages,

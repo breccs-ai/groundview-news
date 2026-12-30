@@ -860,5 +860,78 @@ export default async function run() {
     }
   });
 
+  await test('newsletter issue route: admin only, live site only, blocked by dead links, never sends twice, retries only a refusal', async () => {
+    const realFetch = globalThis.fetch;
+    const saved = Object.fromEntries(['VERCEL_ENV', 'NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'].map((k) => [k, process.env[k]]));
+    Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: 'http://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'unit-test' });
+    let admin = false, linksOk = true, outcome = 'ok', tableOk = true;
+    let claimed = [];
+    const batches = [];
+    const readers = Array.from({ length: 150 }, (_, i) => ({ email: `r${i}@example.com`, firstName: 'R' }));
+    const mail = load('@/lib/email');
+    const db = {
+      from: () => {
+        let hashes = null;
+        const q = {
+          select: () => q, order: () => q, delete: () => q,
+          eq: () => q,
+          in: async (_, h) => ((claimed = claimed.filter((c) => !h.includes(c))), { error: null }),
+          range: async (f, t) => (tableOk ? { data: claimed.slice(f, t + 1).map((email_hash) => ({ email_hash })), error: null } : { data: null, error: { message: 'missing' } }),
+          insert: async (rows) => {
+            hashes = rows.map((r) => r.email_hash);
+            if (hashes.some((h) => claimed.includes(h))) return { error: { message: 'duplicate' } };
+            claimed.push(...hashes);
+            return { error: null };
+          },
+        };
+        return q;
+      },
+    };
+    const { POST } = createLoader({
+      '@/lib/admin-server': { isAdminServerSession: async () => admin },
+      '@supabase/supabase-js': { createClient: () => db },
+      '@/lib/newsletter-recipients': { newsletterRecipients: async () => ({ recipients: readers, skippedSuppressed: 0 }) },
+      '@/lib/email': { ...mail, sendEmailBatch: async (m) => {
+        if (outcome === 'refused') throw new mail.EmailBatchRefused('no');
+        if (outcome === 'unknown') throw new Error('dropped');
+        batches.push(m);
+      } },
+    })('@/app/api/admin/newsletter-issue/route');
+    const call = async (body) => { const r = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, ...(await r.json()) }; };
+    const quiet = console.error;
+    console.error = () => {};
+    globalThis.fetch = async () => new Response('', { status: linksOk ? 200 : 404 });
+    try {
+      process.env.VERCEL_ENV = 'production';
+      assert((await call({ send: true })).status === 401, 'must need an admin');
+      admin = true;
+      process.env.VERCEL_ENV = 'preview';
+      assert((await call({ send: true })).status === 409 && (await call({ test: 'a@example.com' })).status === 409, 'previews must not send');
+      process.env.VERCEL_ENV = 'production';
+      const dry = await call({});
+      assert(dry.dry_run && dry.to_send === 150 && batches.length === 0, 'default must be a dry run');
+      assert((await call({ send: 'true' })).dry_run && (await call({ test: 'a@b.co,c@d.co' })).status === 400 && (await call({ test: 'a@example.com', send: true })).status === 400);
+      linksOk = false;
+      assert((await call({ send: true })).status === 409, 'dead links must block');
+      linksOk = true; tableOk = false;
+      assert((await call({ send: true })).status === 409, 'a missing table must block');
+      tableOk = true;
+      assert(batches.length === 0 && claimed.length === 0, 'something was sent too early');
+      assert((await call({ test: 'a@example.com' })).test_sent_to === 'a@example.com' && batches.pop().length === 1 && claimed.length === 0);
+      outcome = 'refused';
+      assert((await call({ send: true })).status === 500 && claimed.length === 0, 'a refused batch must be retryable');
+      outcome = 'unknown';
+      assert((await call({ send: true })).status === 500 && claimed.length === 100, 'an uncertain batch must not be retried');
+      claimed = []; outcome = 'ok';
+      assert((await call({ send: true })).sent === 150 && batches.map((b) => b.length).join() === '100,50');
+      const again = await call({ send: true });
+      assert(again.sent === 0 && again.already_sent === 150 && batches.length === 2, 'must never send twice');
+    } finally {
+      globalThis.fetch = realFetch;
+      console.error = quiet;
+      for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
   for (const [k, v] of Object.entries(savedEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 }

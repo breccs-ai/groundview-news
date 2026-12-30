@@ -4,7 +4,7 @@ import { newsletterLink } from '@/lib/newsletter-tokens';
 import { VENTURES, VENTURE_OWNER } from '@/lib/ventures';
 import type { BatchEmail } from '@/lib/email';
 
-/** One-off issue: "UK Tech & Robotics Brief: London Robotaxis & NHS Robotic Surgery". Sent by scripts/send-uk-tech-brief.ts. */
+/** One-off issue: "UK Tech & Robotics Brief: London Robotaxis & NHS Robotic Surgery". Sent by /api/admin/newsletter-issue. */
 export const ISSUE_ID = 'uk-tech-robotics-brief-1';
 
 const ISSUE_NAME = 'UK Tech & Robotics Brief';

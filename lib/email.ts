@@ -51,6 +51,9 @@ export type BatchEmail = {
   headers?: Record<string, string>;
 };
 
+/** Resend rejected the request itself (a 4xx answer), so none of the batch was sent. */
+export class EmailBatchRefused extends Error {}
+
 /** The most messages Resend accepts in one batch call. */
 export const RESEND_BATCH_LIMIT = 100;
 
@@ -74,5 +77,8 @@ export async function sendEmailBatch(messages: BatchEmail[], idempotencyKey: str
     },
     body: JSON.stringify(messages),
   });
-  if (!res.ok) throw new Error(`Resend refused the batch (${res.status}): ${await res.text()}`);
+  if (res.ok) return;
+  const detail = `Resend answered ${res.status}: ${await res.text()}`;
+  // 409 means the same key is in use or was already used, so an earlier attempt may have been delivered.
+  throw res.status < 500 && res.status !== 409 ? new EmailBatchRefused(detail) : new Error(detail);
 }

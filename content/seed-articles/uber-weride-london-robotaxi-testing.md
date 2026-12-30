@@ -3,7 +3,7 @@ title: Uber and WeRide Bring Self-Driving Robotaxi Testing to London: What It Me
 subtitle: Mapping and road tests come first. There is no launch date, and a paid driverless service would need a government permit and local consent.
 excerpt: Uber and WeRide plan to map and test robotaxis in London. What has been confirmed, which permits are still needed, and what it means for UK drivers.
 category: science-technology
-label: Science & Technology
+label: News
 editorial_category: general
 author_name: Ground View News
 ---

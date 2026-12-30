@@ -1,4 +1,5 @@
 import { CATEGORIES } from '@/lib/supabase';
+import { LABEL_OPTIONS } from '@/lib/admin-auth';
 import { EDITORIAL_CATEGORY_VALUES } from '@/lib/editorial-category';
 import { markdownBodyPayload } from '@/lib/article-markdown';
 import { generateSlug } from '@/lib/slug';
@@ -24,6 +25,8 @@ export function parseSeedArticle(source: string) {
   }
   for (const key of FIELDS) if (!fields[key]) throw new Error(`Missing header field: ${key}`);
   if (!CATEGORIES.some((c) => c.slug === fields.category)) throw new Error(`Unknown category: ${fields.category}`);
+  // The database rejects any other label.
+  if (!(LABEL_OPTIONS as readonly string[]).includes(fields.label)) throw new Error(`Unknown label: ${fields.label}`);
   if (!EDITORIAL_CATEGORY_VALUES.includes(fields.editorial_category)) {
     throw new Error(`Unknown editorial_category: ${fields.editorial_category}`);
   }

@@ -3,7 +3,7 @@ title: Same-Day Discharge After Robotic Bowel Tumour Surgery at Torbay Hospital 
 subtitle: Surgeons in Devon used the Versius robotic system to remove bowel tumours and send selected patients home the same day. The approach could free hospital beds, but it will not suit everyone.
 excerpt: Torbay Hospital surgeons used the Versius robot to remove bowel tumours and send patients home the same day. What it could mean for NHS beds.
 category: health-medicine
-label: Health & Medicine
+label: News
 editorial_category: general
 author_name: Ground View News
 ---
