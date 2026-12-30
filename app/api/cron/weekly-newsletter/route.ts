@@ -17,7 +17,7 @@ export const maxDuration = 300;
 /**
  * Weekly digest, sent every Monday 08:00 UTC (see vercel.json).
  *
- * Recipients: confirmed free subscribers plus active paid members, de-duplicated by
+ * Recipients (lib/newsletter-recipients.ts): confirmed subscribers plus paid members, de-duplicated by
  * lowercased address, minus everyone on the suppression list. Each email carries that
  * person's own signed unsubscribe link and a one-click List-Unsubscribe header.
  *

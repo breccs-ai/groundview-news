@@ -19,15 +19,19 @@ async function fetchAll(label: string, page: (from: number, to: number) => Page)
 export type NewsletterRecipient = { email: string; firstName: string };
 
 /**
- * Everyone who may be sent the newsletter: confirmed free subscribers plus active paid members, de-duplicated by
- * lowercased address, minus everyone on the suppression list. Needs a service-role client.
+ * Everyone who may be sent the newsletter: confirmed free subscribers plus paid members, de-duplicated by lowercased
+ * address, minus everyone on the suppression list. Needs a service-role client.
+ *
+ * subscription_status 'active' alone is NOT enough: it also marks approved writers, who never signed up for this. A
+ * paid member has a plan and an expiry date in the future as well.
  */
 export async function newsletterRecipients(
   supabase: SupabaseClient
 ): Promise<{ recipients: NewsletterRecipient[]; skippedSuppressed: number }> {
+  const now = new Date().toISOString();
   const [free, paid, suppressed] = await Promise.all([
     fetchAll('subscribers', (f, t) => supabase.from('subscribers').select('email, first_name').eq('confirmed', true).order('id').range(f, t)),
-    fetchAll('profiles', (f, t) => supabase.from('profiles').select('email').eq('subscription_status', 'active').order('id').range(f, t)),
+    fetchAll('profiles', (f, t) => supabase.from('profiles').select('email').eq('subscription_status', 'active').in('subscription_plan', ['monthly', 'annual']).gt('subscription_expires_at', now).order('id').range(f, t)),
     fetchAll('email_suppressions', (f, t) => supabase.from('email_suppressions').select('email').order('id').range(f, t)),
   ]);
 

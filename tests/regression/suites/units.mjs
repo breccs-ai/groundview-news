@@ -827,12 +827,18 @@ export default async function run() {
     const { newsletterRecipients } = load('@/lib/newsletter-recipients');
     const tables = {
       subscribers: [{ email: 'A@example.com', first_name: 'Ada', confirmed: true }, { email: 'b@example.com', confirmed: true }, { email: 'no@example.com', confirmed: false }],
-      profiles: [{ email: 'a@example.com', subscription_status: 'active' }, { email: 'p@example.com', subscription_status: 'active' }],
+      profiles: [
+        { email: 'a@example.com', subscription_status: 'active', subscription_plan: 'monthly', subscription_expires_at: '2999-01-01T00:00:00Z' },
+        { email: 'p@example.com', subscription_status: 'active', subscription_plan: 'annual', subscription_expires_at: '2999-01-01T00:00:00Z' },
+        { email: 'writer@example.com', subscription_status: 'active', subscription_plan: null, subscription_expires_at: null },
+        { email: 'lapsed@example.com', subscription_status: 'active', subscription_plan: 'annual', subscription_expires_at: '2020-01-01T00:00:00Z' },
+        { email: 'cancelled@example.com', subscription_status: 'cancelled', subscription_plan: 'monthly', subscription_expires_at: '2999-01-01T00:00:00Z' },
+      ],
       email_suppressions: [{ email: 'B@example.com' }],
     };
     const from = (t) => {
       let rows = tables[t];
-      const q = { select: () => q, order: () => q, eq: (k, v) => ((rows = rows.filter((r) => r[k] === v)), q), range: async (f, e) => ({ data: rows.slice(f, e + 1), error: null }) };
+      const q = { select: () => q, order: () => q, eq: (k, v) => ((rows = rows.filter((r) => r[k] === v)), q), in: (k, v) => ((rows = rows.filter((r) => v.includes(r[k]))), q), gt: (k, v) => ((rows = rows.filter((r) => r[k] > v)), q), range: async (f, e) => ({ data: rows.slice(f, e + 1), error: null }) };
       return q;
     };
     const r = await newsletterRecipients({ from });
