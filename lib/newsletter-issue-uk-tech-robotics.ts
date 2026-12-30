@@ -27,7 +27,7 @@ type Story = {
   summary: string;
   linkLabel: string;
   url: string;
-  promo: { name: string; text: string; url: string };
+  promo?: { name: string; text: string; url: string };
 };
 
 function stories(): Story[] {
@@ -50,18 +50,13 @@ function stories(): Story[] {
         'A surgical team in the UK has successfully completed a robot-assisted bowel tumour removal using the Versius surgical system with same-day patient discharge, pointing toward faster recovery times and reduced hospital bed pressure.',
       linkLabel: 'Read the full story on Ground View News',
       url: `${siteUrl()}/articles/${ISSUE_ARTICLE_SLUGS.torbay}`,
-      promo: {
-        name: VENTURES.stavlon.name,
-        text: 'Organising an AI, robotics, or tech workshop in the UK or Ireland? Run ticketing with 0% platform fees via the Stavlon Launch Partner Pilot:',
-        url: VENTURES.stavlon.ctaUrl,
-      },
     },
   ];
 }
 
 /** Every page the issue sends readers to. All must be live before it goes out. */
 export function issueLinks(): string[] {
-  return stories().flatMap((s) => [s.url, s.promo.url]);
+  return stories().flatMap((s) => (s.promo ? [s.url, s.promo.url] : [s.url]));
 }
 
 const greeting = (firstName: string) => `Hi ${firstName.trim() || 'there'},`;
@@ -70,17 +65,21 @@ const ownership = (name: string) => `${name} and Ground View News are both run b
 const SANS = 'Inter,Arial,Helvetica,sans-serif';
 const SERIF = "'Playfair Display',Georgia,serif";
 
+function promoHtml(promo: NonNullable<Story['promo']>): string {
+  return `
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="background:#f7f7f4;border-left:4px solid #d4a017;padding:14px 16px;font-family:${SANS};font-size:14px;line-height:1.6;color:#333333;">
+            <div style="font-size:11px;font-weight:bold;letter-spacing:0.08em;text-transform:uppercase;color:#595959;margin-bottom:6px;">Advertisement</div>
+            ${escapeHtml(promo.text)} <a href="${escapeHtml(promo.url)}" style="color:#0f1f3d;word-break:break-all;">${escapeHtml(promo.url)}</a>
+            <div style="font-size:12px;color:#595959;margin-top:8px;">${escapeHtml(ownership(promo.name))}</div>
+          </td></tr></table>`;
+}
+
 function storyHtml(s: Story): string {
   return `
         <tr><td style="padding:22px 28px 0 28px;">
           <h2 style="margin:0 0 10px 0;font-family:${SERIF};font-size:20px;line-height:1.3;color:#0f1f3d;">${escapeHtml(s.heading)}</h2>
           <p style="margin:0 0 14px 0;font-family:Georgia,serif;font-size:16px;line-height:1.6;color:#333333;">${escapeHtml(s.summary)}</p>
-          <p style="margin:0 0 18px 0;"><a href="${escapeHtml(s.url)}" style="display:inline-block;background:#0f1f3d;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:3px;font-family:${SANS};font-size:14px;font-weight:bold;line-height:1.4;">${escapeHtml(s.linkLabel)} &rarr;</a></p>
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="background:#f7f7f4;border-left:4px solid #d4a017;padding:14px 16px;font-family:${SANS};font-size:14px;line-height:1.6;color:#333333;">
-            <div style="font-size:11px;font-weight:bold;letter-spacing:0.08em;text-transform:uppercase;color:#595959;margin-bottom:6px;">Advertisement</div>
-            ${escapeHtml(s.promo.text)} <a href="${escapeHtml(s.promo.url)}" style="color:#0f1f3d;word-break:break-all;">${escapeHtml(s.promo.url)}</a>
-            <div style="font-size:12px;color:#595959;margin-top:8px;">${escapeHtml(ownership(s.promo.name))}</div>
-          </td></tr></table>
+          <p style="margin:0 0 18px 0;"><a href="${escapeHtml(s.url)}" style="display:inline-block;background:#0f1f3d;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:3px;font-family:${SANS};font-size:14px;font-weight:bold;line-height:1.4;">${escapeHtml(s.linkLabel)} &rarr;</a></p>${s.promo ? promoHtml(s.promo) : ''}
         </td></tr>`;
 }
 
@@ -129,7 +128,7 @@ export function ukTechRoboticsBrief(email: string, firstName: string): BatchEmai
       s.heading,
       s.summary,
       `${s.linkLabel} →\n${s.url}`,
-      `[Advertisement] ${s.promo.text}\n${s.promo.url}\n${ownership(s.promo.name)}`,
+      ...(s.promo ? [`[Advertisement] ${s.promo.text}\n${s.promo.url}\n${ownership(s.promo.name)}`] : []),
     ]),
     SIGN_OFF.join('\n'),
     `--\n${why}\nUnsubscribe: ${unsubscribeUrl}`,

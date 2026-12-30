@@ -810,11 +810,12 @@ export default async function run() {
     const html = m.html.replace(/&amp;/g, '&');
     for (const body of [html, m.text]) {
       for (const needle of [...brief.issueLinks(), unsub, 'Uber & WeRide Bring', 'Torbay Hospital Performs', 'The Ground View News Editorial Team', 'Company No. 15139888, 128 City Road, London EC1V 2NX']) assert(body.includes(needle), 'missing: ' + needle);
-      assert(body.match(/Advertisement/g).length === 2 && body.match(/both run by Breccs/g).length === 2, 'both promotions must be labelled');
+      assert(body.match(/Advertisement/g).length === 1 && body.match(/both run by Breccs/g).length === 1, 'the promotion must be labelled');
       assert(!/\{\{|undefined|\u2014/.test(body), 'placeholder or em dash left in');
     }
     assert(!m.html.includes('<b>Ada') && !/<[a-z]/i.test(m.text.replace('<b>Ada</b>', '')), 'name must be escaped in HTML, and text must hold no tags');
     assert(m.headers['List-Unsubscribe'].includes(unsub) && m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click');
+    assert(!/stavlon|undefined/i.test(m.html + m.text) && brief.issueLinks().length === 3, 'the Stavlon promo was removed until its page is live');
     assert(brief.ukTechRoboticsBrief('a@example.com', ' ').text.includes('Hi there,'));
   });
   await test('UK tech brief: article links match the seed articles', async () => {
