@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { emailFormConsentText } from '@/lib/newsletter-consent';
 import { verifyNewsletterToken } from '@/lib/newsletter-tokens';
 import { NEWSLETTER_BUTTON_STYLE, newsletterHtmlPage } from '@/lib/newsletter-pages';
 import { escapeHtml } from '@/lib/email-branding';
@@ -24,11 +25,14 @@ function getServiceSupabase() {
 export async function GET(req: NextRequest) {
   const email = (req.nextUrl.searchParams.get('email') || '').trim().toLowerCase();
   const token = req.nextUrl.searchParams.get('token') || '';
-  if (!email || !verifyNewsletterToken('confirm', email, token)) return newsletterHtmlPage(INVALID);
+  const promotions = req.nextUrl.searchParams.get('promotions') === '1';
+  if (!email || !verifyNewsletterToken(promotions ? 'confirm-promotions' : 'confirm', email, token)) return newsletterHtmlPage(INVALID);
 
-  const action = `/api/newsletter/confirm?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`;
+  const action = `/api/newsletter/confirm?email=${encodeURIComponent(email)}${promotions ? '&promotions=1' : ''}&token=${encodeURIComponent(token)}`;
   return newsletterHtmlPage(
-    `Confirm that <strong>${escapeHtml(email)}</strong> should receive the Ground View News weekly newsletter.
+    `Confirm that <strong>${escapeHtml(email)}</strong> should receive the Ground View News weekly newsletter${
+      promotions ? ', including occasional promotions for other Breccs Private Limited services, such as MotorProof and Stavlon' : ''
+    }.
     <form method="post" action="${escapeHtml(action)}" style="margin-top:24px;">
       <button type="submit" style="${NEWSLETTER_BUTTON_STYLE}">Confirm my subscription</button>
     </form>
@@ -39,7 +43,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const email = (req.nextUrl.searchParams.get('email') || '').trim().toLowerCase();
   const token = req.nextUrl.searchParams.get('token') || '';
-  if (!email || !verifyNewsletterToken('confirm', email, token)) return newsletterHtmlPage(INVALID);
+  const promotions = req.nextUrl.searchParams.get('promotions') === '1';
+  if (!email || !verifyNewsletterToken(promotions ? 'confirm-promotions' : 'confirm', email, token)) return newsletterHtmlPage(INVALID);
 
   const supabase = getServiceSupabase();
   if (!supabase) return newsletterHtmlPage(FAILED);
@@ -61,7 +66,7 @@ export async function POST(req: NextRequest) {
       unsubscribed_at: null,
       consent_source: 'email_form',
       consented_at: new Date().toISOString(),
-      consent_text: 'email_form_v1: I agree to receive the Ground View News newsletter. I can unsubscribe at any time. (Confirmed by clicking the link in the confirmation email.)',
+      consent_text: emailFormConsentText(promotions),
     })
     .eq('id', row.id);
   if (error) return newsletterHtmlPage(FAILED);

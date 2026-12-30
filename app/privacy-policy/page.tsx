@@ -40,7 +40,7 @@ export default function PrivacyPolicyPage() {
               Privacy Policy
             </h1>
             <p className="text-sm text-gray-500">
-              Last updated: May 2026. This policy applies to all visitors to groundviewnews.com.
+              Last updated: 30 December 2026. This policy applies to all visitors to groundviewnews.com.
             </p>
           </div>
 
@@ -188,7 +188,7 @@ export default function PrivacyPolicyPage() {
                 <tbody className="divide-y divide-gray-100">
                   <tr>
                     <td className="px-3 py-2">Sending the newsletter</td>
-                    <td className="px-3 py-2">Email address</td>
+                    <td className="px-3 py-2">Name and email address</td>
                     <td className="px-3 py-2">Consent (Art. 6(1)(a))</td>
                   </tr>
                   <tr>
@@ -223,9 +223,16 @@ export default function PrivacyPolicyPage() {
 
           <Section title="4. Newsletter Subscriptions">
             <p>
-              When you subscribe to the Ground View News newsletter, we collect your email address
-              with your explicit consent. We use this address solely to send you editorial updates,
-              articles, and publication news.
+              When you subscribe to the Ground View News newsletter, we collect your name and email
+              address with your consent. We use them to send you editorial updates, articles and
+              publication news.
+            </p>
+            <p>
+              If you agreed to it when you signed up, the newsletter may also include clearly
+              labelled promotions for other services run by Breccs Private Limited, the company that
+              operates Ground View News, such as MotorProof and Stavlon. We send these ourselves and
+              do not give those services your details. If you signed up before this wording was
+              introduced, we will not send you these promotions unless you agree to them.
             </p>
             <p>
               You may unsubscribe at any time by clicking the unsubscribe link included in every
@@ -253,8 +260,8 @@ export default function PrivacyPolicyPage() {
               can show consent if asked.
             </p>
             <p>
-              We do not use your email address for any purpose other than sending the newsletter, and
-              we do not share your email address with third-party advertisers.
+              We do not use your email address for any purpose other than those described in this
+              section, and we do not share it with advertisers.
             </p>
           </Section>
 

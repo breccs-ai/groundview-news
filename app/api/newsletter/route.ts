@@ -21,6 +21,7 @@ type NewsletterBody = {
   first_name?: string;
   last_name?: string;
   website?: string;
+  promotions?: unknown;
 };
 
 export async function POST(req: NextRequest) {
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, confirmation_sent: false, throttled: true });
   }
 
-  const confirmation = newsletterConfirmationEmail(email, first_name);
+  const confirmation = newsletterConfirmationEmail(email, first_name, body.promotions === true);
   const emailSent = await sendEmail(email, confirmation.subject, confirmation.html, NEWSLETTER_FROM);
 
   return NextResponse.json({ ok: true, confirmation_sent: emailSent });

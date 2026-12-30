@@ -804,18 +804,17 @@ export default async function run() {
 
   // ---- UK Tech & Robotics Brief (one-off newsletter issue)
   const brief = load('@/lib/newsletter-issue-uk-tech-robotics');
-  await test('UK tech brief: HTML and plain text carry the same content, labelled ads, company footer and personal unsubscribe', () => {
+  await test('UK tech brief: HTML and plain text carry the same content, no promotions, company footer and personal unsubscribe', () => {
     const m = brief.ukTechRoboticsBrief('Reader@Example.com', '<b>Ada</b>');
     const unsub = nlTok.newsletterLink('unsubscribe', 'Reader@Example.com');
     const html = m.html.replace(/&amp;/g, '&');
     for (const body of [html, m.text]) {
       for (const needle of [...brief.issueLinks(), unsub, 'Uber & WeRide Bring', 'Torbay Hospital Performs', 'The Ground View News Editorial Team', 'Company No. 15139888, 128 City Road, London EC1V 2NX']) assert(body.includes(needle), 'missing: ' + needle);
-      assert(body.match(/Advertisement/g).length === 1 && body.match(/both run by Breccs/g).length === 1, 'the promotion must be labelled');
       assert(!/\{\{|undefined|\u2014/.test(body), 'placeholder or em dash left in');
     }
     assert(!m.html.includes('<b>Ada') && !/<[a-z]/i.test(m.text.replace('<b>Ada</b>', '')), 'name must be escaped in HTML, and text must hold no tags');
     assert(m.headers['List-Unsubscribe'].includes(unsub) && m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click');
-    assert(!/stavlon|undefined/i.test(m.html + m.text) && brief.issueLinks().length === 3, 'the Stavlon promo was removed until its page is live');
+    assert(!/stavlon|motorproof|advertisement|undefined/i.test(m.html + m.text) && brief.issueLinks().length === 2, 'this issue must carry no promotions');
     assert(brief.ukTechRoboticsBrief('a@example.com', ' ').text.includes('Hi there,'));
   });
   await test('UK tech brief: article links match the seed articles', async () => {
@@ -940,6 +939,47 @@ export default async function run() {
       const text = readFileSync(f, 'utf8');
       assert(!/paypal|\bwise\b|mobile.money|remittance_service/i.test(text), f + ' offers a payment method the terms do not');
       assert(/bank.transfer/i.test(text), f + ' must mention bank transfer');
+    }
+  });
+
+  await test('promotions consent: off by default, signed into the confirm link, recorded only on confirmation', async () => {
+    const { NextRequest } = await import('next/server.js');
+    const consent = load('@/lib/newsletter-consent');
+    const saved = Object.fromEntries(['NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'].map((k) => [k, process.env[k]]));
+    Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: 'http://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'unit-test' });
+    const mails = [], inserts = [], updates = [];
+    const q = { select: () => q, eq: () => q, delete: () => q, maybeSingle: async () => ({ data: { id: 1 }, error: null }),
+      insert: async (r) => (inserts.push(r), { error: null }), update: (r) => (updates.push(r), { eq: async () => ({ error: null }) }) };
+    const L = createLoader({
+      '@supabase/supabase-js': { createClient: () => ({ from: () => q }) },
+      '@/lib/email': { sendEmail: async (to, subject, html) => (mails.push(html), true) },
+      '@/lib/newsletter-rate-limit': { consumeConfirmationEmailAllowance: async () => true, enforceNewsletterRateLimit: async () => null },
+    });
+    const signup = L('@/app/api/newsletter/route').POST;
+    const confirm = L('@/app/api/newsletter/confirm/route');
+    const linkFor = async (promotions) => {
+      await signup(new NextRequest('http://x/api/newsletter', { method: 'POST', body: JSON.stringify({ email: 'ada@example.org', first_name: 'Ada', last_name: 'Lovelace', promotions }) }));
+      const html = mails.pop();
+      return { html, url: html.match(/href="([^"]*newsletter\/confirm[^"]*)"/)[1].replace(/&amp;/g, '&') };
+    };
+    const agree = async (url) => { const n = updates.length; await confirm.POST(new NextRequest(url, { method: 'POST' })); return updates.length > n ? updates.pop().consent_text : null; };
+    try {
+      for (const no of [undefined, false, 'true']) {
+        const m = await linkFor(no);
+        assert(!/promotions/.test(m.html), 'promotions must be opt-in');
+        const text = await agree(m.url);
+        assert(text.includes(consent.NEWSLETTER_CONSENT) && !text.includes(consent.PROMOTIONS_CONSENT));
+        assert((await agree(m.url + '&promotions=1')) === null, 'the choice must not be editable in the link');
+      }
+      const yes = await linkFor(true);
+      assert(/MotorProof and Stavlon/.test(yes.html), 'the email must say what they chose');
+      const page = await (await confirm.GET(new NextRequest(yes.url))).text();
+      assert(/MotorProof and Stavlon/.test(page) && page.includes('promotions=1') && updates.length === 0, 'opening the link must show the choice and change nothing');
+      assert((await agree(yes.url)).includes(consent.PROMOTIONS_CONSENT));
+      assert((await agree(yes.url.replace('&promotions=1', ''))) === null);
+      assert(inserts.every((r) => r.confirmed === false && !('consent_text' in r)));
+    } finally {
+      for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
   });
 

@@ -1,10 +1,12 @@
 import { escapeHtml, siteUrl } from '@/lib/email-branding';
 import { NEWSLETTER_FROM, unsubscribeHeaders } from '@/lib/newsletter-emails';
 import { newsletterLink } from '@/lib/newsletter-tokens';
-import { VENTURES, VENTURE_OWNER } from '@/lib/ventures';
 import type { BatchEmail } from '@/lib/email';
 
-/** One-off issue: "UK Tech & Robotics Brief: London Robotaxis & NHS Robotic Surgery". Sent by /api/admin/newsletter-issue. */
+/**
+ * One-off issue: "UK Tech & Robotics Brief: London Robotaxis & NHS Robotic Surgery". Sent by /api/admin/newsletter-issue.
+ * Carries no promotions: most recipients signed up before the form asked for that consent (lib/newsletter-consent.ts).
+ */
 export const ISSUE_ID = 'uk-tech-robotics-brief-1';
 
 const ISSUE_NAME = 'UK Tech & Robotics Brief';
@@ -27,7 +29,6 @@ type Story = {
   summary: string;
   linkLabel: string;
   url: string;
-  promo?: { name: string; text: string; url: string };
 };
 
 function stories(): Story[] {
@@ -38,11 +39,6 @@ function stories(): Story[] {
         'Uber and autonomous driving firm WeRide are expanding their partnership to London to begin testing self-driving vehicles ahead of a potential commercial robotaxi launch, just as global EV makers like BYD and Tesla battle over whether advanced city-driving software should be free or subscription-based.',
       linkLabel: 'Read the full report on Ground View News',
       url: `${siteUrl()}/articles/${ISSUE_ARTICLE_SLUGS.robotaxi}`,
-      promo: {
-        name: VENTURES.motorproof.name,
-        text: 'Shopping for a used EV in the UK or NI? Read MotorProof’s guide on how EV software updates affect resale value and DVLA checks:',
-        url: VENTURES.motorproof.ctaUrl,
-      },
     },
     {
       heading: '2. Torbay Hospital Performs Same-Day-Discharge Robotic Bowel Tumour Surgery',
@@ -56,30 +52,20 @@ function stories(): Story[] {
 
 /** Every page the issue sends readers to. All must be live before it goes out. */
 export function issueLinks(): string[] {
-  return stories().flatMap((s) => (s.promo ? [s.url, s.promo.url] : [s.url]));
+  return stories().map((s) => s.url);
 }
 
 const greeting = (firstName: string) => `Hi ${firstName.trim() || 'there'},`;
-const ownership = (name: string) => `${name} and Ground View News are both run by ${VENTURE_OWNER}.`;
 
 const SANS = 'Inter,Arial,Helvetica,sans-serif';
 const SERIF = "'Playfair Display',Georgia,serif";
-
-function promoHtml(promo: NonNullable<Story['promo']>): string {
-  return `
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="background:#f7f7f4;border-left:4px solid #d4a017;padding:14px 16px;font-family:${SANS};font-size:14px;line-height:1.6;color:#333333;">
-            <div style="font-size:11px;font-weight:bold;letter-spacing:0.08em;text-transform:uppercase;color:#595959;margin-bottom:6px;">Advertisement</div>
-            ${escapeHtml(promo.text)} <a href="${escapeHtml(promo.url)}" style="color:#0f1f3d;word-break:break-all;">${escapeHtml(promo.url)}</a>
-            <div style="font-size:12px;color:#595959;margin-top:8px;">${escapeHtml(ownership(promo.name))}</div>
-          </td></tr></table>`;
-}
 
 function storyHtml(s: Story): string {
   return `
         <tr><td style="padding:22px 28px 0 28px;">
           <h2 style="margin:0 0 10px 0;font-family:${SERIF};font-size:20px;line-height:1.3;color:#0f1f3d;">${escapeHtml(s.heading)}</h2>
           <p style="margin:0 0 14px 0;font-family:Georgia,serif;font-size:16px;line-height:1.6;color:#333333;">${escapeHtml(s.summary)}</p>
-          <p style="margin:0 0 18px 0;"><a href="${escapeHtml(s.url)}" style="display:inline-block;background:#0f1f3d;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:3px;font-family:${SANS};font-size:14px;font-weight:bold;line-height:1.4;">${escapeHtml(s.linkLabel)} &rarr;</a></p>${s.promo ? promoHtml(s.promo) : ''}
+          <p style="margin:0 0 18px 0;"><a href="${escapeHtml(s.url)}" style="display:inline-block;background:#0f1f3d;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:3px;font-family:${SANS};font-size:14px;font-weight:bold;line-height:1.4;">${escapeHtml(s.linkLabel)} &rarr;</a></p>
         </td></tr>`;
 }
 
@@ -128,7 +114,6 @@ export function ukTechRoboticsBrief(email: string, firstName: string): BatchEmai
       s.heading,
       s.summary,
       `${s.linkLabel} →\n${s.url}`,
-      ...(s.promo ? [`[Advertisement] ${s.promo.text}\n${s.promo.url}\n${ownership(s.promo.name)}`] : []),
     ]),
     SIGN_OFF.join('\n'),
     `--\n${why}\nUnsubscribe: ${unsubscribeUrl}`,

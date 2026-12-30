@@ -1,5 +1,5 @@
 import { emailShell, escapeHtml, siteUrl } from '@/lib/email-branding';
-import { newsletterLink } from '@/lib/newsletter-tokens';
+import { newsletterConfirmLink, newsletterLink } from '@/lib/newsletter-tokens';
 
 export const NEWSLETTER_FROM = 'Ground View News <info@groundviewnews.com>';
 export const DIGEST_SUBJECT = "Ground View News — This Week's Top Stories";
@@ -15,15 +15,23 @@ export function unsubscribeHeaders(email: string): Record<string, string> {
 }
 
 /** Double opt-in: nothing is sent to an address until its owner clicks this. */
-export function newsletterConfirmationEmail(email: string, firstName: string): { subject: string; html: string } {
-  const url = newsletterLink('confirm', email);
+export function newsletterConfirmationEmail(
+  email: string,
+  firstName: string,
+  promotions = false
+): { subject: string; html: string } {
+  const url = newsletterConfirmLink(email, promotions);
   const name = firstName.trim() ? ` ${escapeHtml(firstName.trim())}` : '';
   return {
     subject: 'Confirm your Ground View News subscription',
     html: emailShell(
       `<p>Hello${name},</p>
 <p>Someone, hopefully you, asked to receive the Ground View News weekly newsletter at this address. To start receiving it, please confirm:</p>
-<p style="margin:24px 0;"><a href="${escapeHtml(url)}" style="background:#0f1f3d;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:4px;font-family:Arial,Helvetica,sans-serif;font-weight:bold;font-size:15px;display:inline-block;">Confirm my subscription</a></p>
+<p style="margin:24px 0;"><a href="${escapeHtml(url)}" style="background:#0f1f3d;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:4px;font-family:Arial,Helvetica,sans-serif;font-weight:bold;font-size:15px;display:inline-block;">Confirm my subscription</a></p>${
+        promotions
+          ? '\n<p>You also chose to include occasional promotions for other Breccs Private Limited services, such as MotorProof and Stavlon. If you do not want those, sign up again without ticking that box and confirm from the new email instead.</p>'
+          : ''
+      }
 <p>If you did not sign up, ignore this email and you will not hear from us again.</p>`,
       {
         footerExtra:

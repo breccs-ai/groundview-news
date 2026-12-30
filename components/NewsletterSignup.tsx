@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Mail } from 'lucide-react';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
+import { NEWSLETTER_CONSENT, PROMOTIONS_CONSENT } from '@/lib/newsletter-consent';
 
 type Props = {
   variant?: 'section' | 'inline';
@@ -15,6 +16,7 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
   const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
   const [consented, setConsented] = useState(false);
+  const [promotions, setPromotions] = useState(false);
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -33,6 +35,7 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
         last_name: lastName.trim(),
         email: email.trim().toLowerCase(),
         website,
+        promotions,
       }),
     });
 
@@ -53,6 +56,7 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
       setLastName('');
       setEmail('');
       setConsented(false);
+      setPromotions(false);
     }
   };
 
@@ -130,8 +134,7 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
                 className="mt-0.5 flex-shrink-0 accent-amber-600"
               />
               <span className="text-xs text-gray-600 leading-relaxed">
-                I agree to receive the Ground View News newsletter. I can unsubscribe at any time.
-                See our{' '}
+                {NEWSLETTER_CONSENT} See our{' '}
                 <Link
                   href="/privacy-policy"
                   className="underline text-gray-700 hover:text-amber-700 transition-colors"
@@ -140,6 +143,15 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
                 </Link>
                 .
               </span>
+            </label>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={promotions}
+                onChange={(e) => setPromotions(e.target.checked)}
+                className="mt-0.5 flex-shrink-0 accent-amber-600"
+              />
+              <span className="text-xs text-gray-600 leading-relaxed">{PROMOTIONS_CONSENT}</span>
             </label>
             <button
               type="submit"
@@ -172,7 +184,7 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
         </h2>
         <p className="text-gray-400 text-base leading-relaxed mb-8 max-w-xl mx-auto">
           Subscribe to receive our latest commentary on world affairs, human rights, politics, and the
-          global economy. No sponsored content, no agenda, no geographic bias.
+          global economy. No agenda, no geographic bias.
         </p>
 
         {status === 'success' ? (
@@ -227,8 +239,7 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
                 className="mt-0.5 flex-shrink-0 accent-amber-500"
               />
               <span className="text-xs text-gray-400 leading-relaxed">
-                I agree to receive the Ground View News newsletter. I can unsubscribe at any
-                time. See our{' '}
+                {NEWSLETTER_CONSENT} See our{' '}
                 <Link
                   href="/privacy-policy"
                   className="underline text-gray-300 hover:text-amber-400 transition-colors"
@@ -237,6 +248,15 @@ export default function NewsletterSignup({ variant = 'section' }: Props) {
                 </Link>
                 .
               </span>
+            </label>
+            <label className="flex items-start gap-2 cursor-pointer text-left">
+              <input
+                type="checkbox"
+                checked={promotions}
+                onChange={(e) => setPromotions(e.target.checked)}
+                className="mt-0.5 flex-shrink-0 accent-amber-500"
+              />
+              <span className="text-xs text-gray-400 leading-relaxed">{PROMOTIONS_CONSENT}</span>
             </label>
           </form>
         )}
