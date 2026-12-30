@@ -8,6 +8,7 @@ import {
   weeklyDigestHtml,
   type DigestArticle,
 } from '@/lib/newsletter-emails';
+import { newsletterRecipients } from '@/lib/newsletter-recipients';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,22 +28,6 @@ export const maxDuration = 300;
  * Auth: Bearer CRON_SECRET, as for the other cron routes. Add ?dry_run=1 to see the
  * recipient count without sending anything.
  */
-
-type Row = { email?: string | null };
-type Page = PromiseLike<{ data: Row[] | null; error: { message: string } | null }>;
-
-// Reads every row, a page at a time, so the lists are not silently cut at 1000.
-async function fetchAll(label: string, page: (from: number, to: number) => Page): Promise<Row[]> {
-  const rows: Row[] = [];
-  const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await page(from, from + pageSize - 1);
-    if (error) throw new Error(`${label}: ${error.message}`);
-    rows.push(...(data || []));
-    if (!data || data.length < pageSize) break;
-  }
-  return rows;
-}
 
 export async function GET(req: NextRequest) {
   const authHeader = req.headers.get('authorization');
@@ -75,34 +60,21 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, sent: 0, reason: 'no articles in window' });
     }
 
-    const [free, paid, suppressed] = await Promise.all([
-      fetchAll('subscribers', (f, t) => supabase.from('subscribers').select('email').eq('confirmed', true).range(f, t)),
-      fetchAll('profiles', (f, t) => supabase.from('profiles').select('email').eq('subscription_status', 'active').range(f, t)),
-      fetchAll('email_suppressions', (f, t) => supabase.from('email_suppressions').select('email').range(f, t)),
-    ]);
-
-    const norm = (e?: string | null) => (e || '').trim().toLowerCase();
-    const blocked = new Set(suppressed.map((r) => norm(r.email)).filter(Boolean));
-    const recipients = new Set<string>();
-    for (const r of [...free, ...paid]) {
-      const e = norm(r.email);
-      if (e && !blocked.has(e)) recipients.add(e);
-    }
-    const skippedSuppressed = new Set([...free, ...paid].map((r) => norm(r.email)).filter((e) => e && blocked.has(e))).size;
+    const { recipients, skippedSuppressed } = await newsletterRecipients(supabase);
 
     if (dryRun) {
       return NextResponse.json({
         ok: true,
         dry_run: true,
         articles: articles.length,
-        recipients_total: recipients.size,
+        recipients_total: recipients.length,
         skipped_suppressed: skippedSuppressed,
       });
     }
 
     let sent = 0;
     let failed = 0;
-    for (const to of Array.from(recipients)) {
+    for (const { email: to } of recipients) {
       const ok = await sendEmail(to, DIGEST_SUBJECT, weeklyDigestHtml(articles, to), NEWSLETTER_FROM, unsubscribeHeaders(to));
       if (ok) sent++;
       else failed++;
@@ -114,7 +86,7 @@ export async function GET(req: NextRequest) {
       articles: articles.length,
       sent,
       failed,
-      recipients_total: recipients.size,
+      recipients_total: recipients.length,
       skipped_suppressed: skippedSuppressed,
     });
   } catch (e) {

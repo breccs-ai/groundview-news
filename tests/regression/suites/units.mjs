@@ -758,5 +758,107 @@ export default async function run() {
     assert(hrefs.length >= 2 && hrefs.every((h) => fn.includes(`id="${h}"`)), 'footnote links must still point at real ids: ' + fn.slice(0, 300));
   });
 
+  // ---- Cross-promotion embeds and the seed articles that use them
+  const embeds = load('@/lib/article-embeds');
+  await test('article embeds: only the fixed markers are recognised', () => {
+    const v = (t) => embeds.parseArticleEmbed(t)?.venture;
+    assert(v('[[venture:motorproof]]') === 'motorproof' && v('[[venture:mobility-ev]]') === 'motorproof');
+    assert(v(' [[venture:stavlon]] ') === 'stavlon' && v('[[venture:tech-events]]') === 'stavlon');
+    assert(embeds.parseArticleEmbed('[[newsletter]]')?.type === 'newsletter');
+    for (const t of ['[[venture:constructor]]', '[[venture:other]]', '[[venture]]', '[[newsletter:x]]', 'See [[newsletter]]', '']) assert(embeds.parseArticleEmbed(t) === null, 'accepted: ' + t);
+  });
+  await test('article body: markers become a labelled card or sign-up box, and never move the in-article ad', async () => {
+    const { createElement } = await import('react');
+    const { renderToString } = await import('react-dom/server');
+    const loadUi = createLoader({
+      '@/components/ads/AdSlot': { __esModule: true, default: () => 'AD-SLOT' },
+      '@/components/NewsletterSignup': { __esModule: true, default: () => 'LIVE-FORM' },
+      'next/image': { __esModule: true, default: () => null },
+    });
+    const Body = loadUi('@/components/ArticleBodyRenderer').default;
+    const markdown = 'One.\n\n[[venture:motorproof]]\n\nTwo.\n\n[[newsletter]]\n\nThree.\n\nFour.';
+    const live = renderToString(createElement(Body, { body: { markdown }, injectMidAd: true, liveNewsletter: true }));
+    assert(!live.includes('[['), 'a marker was left as text');
+    assert(/Advertisement</.test(live) && live.includes('both run by') && /rel="noopener sponsored"/.test(live), 'card must be labelled and disclosed');
+    assert(live.includes('https://www.motorproof.co.uk/guides/byd-vs-tesla-used-ev-software-uk') && live.includes('LIVE-FORM'));
+    assert(live.indexOf('Three.') < live.indexOf('AD-SLOT') && live.indexOf('AD-SLOT') < live.indexOf('Four.'), 'ad must follow the third real paragraph');
+    assert(!renderToString(createElement(Body, { body: { markdown } })).includes('LIVE-FORM'), 'previews must not nest a form');
+  });
+  await test('seed articles: valid drafts with the right embeds, a search description that is not cut, no em dashes', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { parseSeedArticle } = createLoader({ '@/lib/supabase': { CATEGORIES: [{ slug: 'science-technology' }, { slug: 'health-medicine' }] } })('@/lib/seed-article');
+    const files = readdirSync('content/seed-articles').filter((f) => f.endsWith('.md'));
+    assert(files.length >= 2, 'expected the seed articles');
+    for (const f of files) {
+      const source = readFileSync(`content/seed-articles/${f}`, 'utf8');
+      const row = parseSeedArticle(source);
+      assert(row.status === 'draft' && row.excerpt.length <= 160 && !source.includes('\u2014'), f);
+      for (const line of row.body.markdown.split('\n')) if (line.includes('[[')) assert(embeds.parseArticleEmbed(line), `${f}: bad marker ${line}`);
+    }
+  });
+  const schema = load('@/lib/structured-data');
+  await test('NewsArticle data: newsroom byline is an Organization, a writer is a Person', () => {
+    const author = (author_name) => schema.newsArticleJsonLd({ title: 't', slug: 's', author_name }, []).author['@type'];
+    assert(author('Ground View News') === 'Organization' && author('A Writer') === 'Person');
+  });
+
+  // ---- UK Tech & Robotics Brief (one-off newsletter issue)
+  const brief = load('@/lib/newsletter-issue-uk-tech-robotics');
+  await test('UK tech brief: HTML and plain text carry the same content, labelled ads, company footer and personal unsubscribe', () => {
+    const m = brief.ukTechRoboticsBrief('Reader@Example.com', '<b>Ada</b>');
+    const unsub = nlTok.newsletterLink('unsubscribe', 'Reader@Example.com');
+    const html = m.html.replace(/&amp;/g, '&');
+    for (const body of [html, m.text]) {
+      for (const needle of [...brief.issueLinks(), unsub, 'Uber & WeRide Bring', 'Torbay Hospital Performs', 'The Ground View News Editorial Team', 'Company No. 15139888, 128 City Road, London EC1V 2NX']) assert(body.includes(needle), 'missing: ' + needle);
+      assert(body.match(/Advertisement/g).length === 2 && body.match(/both run by Breccs/g).length === 2, 'both promotions must be labelled');
+      assert(!/\{\{|undefined|\u2014/.test(body), 'placeholder or em dash left in');
+    }
+    assert(!m.html.includes('<b>Ada') && !/<[a-z]/i.test(m.text.replace('<b>Ada</b>', '')), 'name must be escaped in HTML, and text must hold no tags');
+    assert(m.headers['List-Unsubscribe'].includes(unsub) && m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click');
+    assert(brief.ukTechRoboticsBrief('a@example.com', ' ').text.includes('Hi there,'));
+  });
+  await test('UK tech brief: article links match the seed articles', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { generateSlug } = load('@/lib/slug');
+    const slugs = readdirSync('content/seed-articles').map((f) => generateSlug(/^title: (.+)$/m.exec(readFileSync(`content/seed-articles/${f}`, 'utf8'))[1].trim()));
+    for (const s of Object.values(brief.ISSUE_ARTICLE_SLUGS)) assert(slugs.includes(s), `${s} is not one of ${slugs}`);
+  });
+  await test('newsletter recipients: confirmed only, de-duplicated, unsubscribed addresses removed', async () => {
+    const { newsletterRecipients } = load('@/lib/newsletter-recipients');
+    const tables = {
+      subscribers: [{ email: 'A@example.com', first_name: 'Ada', confirmed: true }, { email: 'b@example.com', confirmed: true }, { email: 'no@example.com', confirmed: false }],
+      profiles: [{ email: 'a@example.com', subscription_status: 'active' }, { email: 'p@example.com', subscription_status: 'active' }],
+      email_suppressions: [{ email: 'B@example.com' }],
+    };
+    const from = (t) => {
+      let rows = tables[t];
+      const q = { select: () => q, order: () => q, eq: (k, v) => ((rows = rows.filter((r) => r[k] === v)), q), range: async (f, e) => ({ data: rows.slice(f, e + 1), error: null }) };
+      return q;
+    };
+    const r = await newsletterRecipients({ from });
+    assert(JSON.stringify(r) === JSON.stringify({ recipients: [{ email: 'a@example.com', firstName: 'Ada' }, { email: 'p@example.com', firstName: '' }], skippedSuppressed: 1 }), JSON.stringify(r));
+  });
+  await test('batch send: one call with an idempotency key; refuses oversized batches and reports failures', async () => {
+    const { sendEmailBatch } = load('@/lib/email');
+    const realFetch = globalThis.fetch, realKey = process.env.RESEND_API_KEY;
+    const calls = [];
+    let status = 200;
+    globalThis.fetch = async (url, init) => { calls.push({ url, init }); return new Response('{}', { status }); };
+    process.env.RESEND_API_KEY = 'unit-test';
+    const refused = (p) => p.then(() => false, () => true);
+    try {
+      const m = brief.ukTechRoboticsBrief('a@example.com', 'Ada');
+      await sendEmailBatch([m], 'key-1');
+      assert(calls[0].url === 'https://api.resend.com/emails/batch' && calls[0].init.headers['Idempotency-Key'] === 'key-1');
+      assert(JSON.parse(calls[0].init.body)[0].to === 'a@example.com');
+      assert(await refused(sendEmailBatch(Array(101).fill(m), 'k')) && calls.length === 1, 'oversized batch must not be sent');
+      status = 422;
+      assert(await refused(sendEmailBatch([m], 'k')), 'a refusal must throw');
+    } finally {
+      globalThis.fetch = realFetch;
+      if (realKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = realKey;
+    }
+  });
+
   for (const [k, v] of Object.entries(savedEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 }

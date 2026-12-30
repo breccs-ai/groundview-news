@@ -85,6 +85,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title: article.title,
       description: description,
       type: 'article',
+      url: articleCanonicalUrl(slug),
+      siteName: 'Ground View News',
+      locale: 'en_GB',
+      section: article.label || undefined,
       publishedTime: article.published_at,
       authors: article.author_name ? [article.author_name] : undefined,
       images: shareImages,
@@ -216,6 +220,7 @@ export default async function ArticlePage({ params }: Props) {
                 body={article.body}
                 injectMidAd
                 inlineImages={inlineImages}
+                liveNewsletter
               />
 
               <div className="mt-10 pt-6 border-t border-gray-100 space-y-6">

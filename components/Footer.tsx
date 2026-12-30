@@ -238,6 +238,14 @@ export default function Footer() {
         </div>
       </div>
 
+      {/* Company details */}
+      <div className="max-w-7xl mx-auto px-4 md:px-8 pb-5">
+        <p className="text-xs text-gray-300 leading-relaxed text-center sm:text-left">
+          Ground View News is operated by Breccs Private Limited (trading as Ground View News), registered in
+          England and Wales, Company No. 15139888, 128 City Road, London EC1V 2NX.
+        </p>
+      </div>
+
       {/* Staff login — intentionally small + low contrast */}
       <div className="max-w-7xl mx-auto px-4 md:px-8 pb-4 text-center">
         <Link

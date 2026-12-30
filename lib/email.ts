@@ -41,3 +41,38 @@ export async function sendEmail(
   }
   return true;
 }
+
+export type BatchEmail = {
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  headers?: Record<string, string>;
+};
+
+/** The most messages Resend accepts in one batch call. */
+export const RESEND_BATCH_LIMIT = 100;
+
+/**
+ * Sends up to 100 separate messages in one call to Resend's batch endpoint (what the SDK's resend.batch.send
+ * calls). Resend ignores a repeat of the same idempotency key for 24 hours, so a retry after a dropped connection
+ * cannot deliver twice. Throws on failure: a bulk send must stop, not carry on.
+ */
+export async function sendEmailBatch(messages: BatchEmail[], idempotencyKey: string): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error('RESEND_API_KEY is not set.');
+  if (messages.length < 1 || messages.length > RESEND_BATCH_LIMIT) {
+    throw new Error(`A batch must hold 1 to ${RESEND_BATCH_LIMIT} emails, got ${messages.length}.`);
+  }
+  const res = await fetch('https://api.resend.com/emails/batch', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+    },
+    body: JSON.stringify(messages),
+  });
+  if (!res.ok) throw new Error(`Resend refused the batch (${res.status}): ${await res.text()}`);
+}
