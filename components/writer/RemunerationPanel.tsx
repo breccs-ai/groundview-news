@@ -215,22 +215,17 @@ export default function RemunerationPanel() {
             <span className="block text-xs font-semibold text-gray-600 mb-1">Payment method</span>
             <select className="w-full border border-gray-300 p-2.5" value={profile.payment_method} onChange={(e) => setProfile({ ...profile, payment_method: e.target.value })}>
               <option value="bank_transfer">Bank transfer</option>
-              <option value="wise">Wise</option>
-              <option value="paypal">PayPal</option>
-              <option value="mobile_money">Mobile money</option>
-              <option value="remittance_service">Remittance service</option>
-              <option value="other">Other</option>
             </select>
           </label>
           <div className="grid sm:grid-cols-2 gap-3">
             <TextField label="Recipient/account-holder name" value={profile.recipient_name} onChange={(recipient_name) => setProfile({ ...profile, recipient_name })} />
             <TextField label="Country" value={profile.country} onChange={(country) => setProfile({ ...profile, country })} />
             <TextField label="Currency (3-letter code)" value={profile.currency} onChange={(currency) => setProfile({ ...profile, currency: currency.toUpperCase().slice(0, 3) })} />
-            <TextField label="Service/provider name" value={profile.service_name || ''} onChange={(service_name) => setProfile({ ...profile, service_name })} />
+            <TextField label="Bank name" value={profile.service_name || ''} onChange={(service_name) => setProfile({ ...profile, service_name })} />
           </div>
           <label className="block text-sm">
             <span className="block text-xs font-semibold text-gray-600 mb-1">Payment destination and remittance instructions</span>
-            <textarea required rows={5} maxLength={1200} className="w-full border border-gray-300 p-2.5 resize-y" value={profile.payment_details} onChange={(e) => setProfile({ ...profile, payment_details: e.target.value })} placeholder="For example: Wise email, PayPal email, mobile-money number and network, or bank account details required for your country." />
+            <textarea required rows={5} maxLength={1200} className="w-full border border-gray-300 p-2.5 resize-y" value={profile.payment_details} onChange={(e) => setProfile({ ...profile, payment_details: e.target.value })} placeholder="The bank account details needed to pay you in your country, for example sort code and account number, or IBAN and SWIFT/BIC." />
           </label>
           <button disabled={saving} className="px-4 py-2.5 bg-[#0f1f3d] text-white text-sm font-semibold disabled:opacity-50">Save payout instructions</button>
         </form>

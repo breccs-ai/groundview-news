@@ -933,5 +933,14 @@ export default async function run() {
     }
   });
 
+  await test('writer payments: emails, form and API offer only what the contributor terms promise (bank transfer)', async () => {
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['lib/writer-emails.ts', 'components/writer/RemunerationPanel.tsx', 'app/api/journalist/remuneration/route.ts']) {
+      const text = readFileSync(f, 'utf8');
+      assert(!/paypal|\bwise\b|mobile.money|remittance_service/i.test(text), f + ' offers a payment method the terms do not');
+      assert(/bank.transfer/i.test(text), f + ' must mention bank transfer');
+    }
+  });
+
   for (const [k, v] of Object.entries(savedEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 }

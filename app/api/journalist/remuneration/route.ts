@@ -4,14 +4,8 @@ import { getApprovedWriter } from '@/lib/writer-server-auth';
 import { computeWriterPool, parseExcludedIds, engagementWeight } from '@/lib/writer-pool';
 import { adRevenueForMonth } from '@/lib/ad-revenue';
 
-const PAYMENT_METHODS = new Set([
-  'bank_transfer',
-  'wise',
-  'paypal',
-  'mobile_money',
-  'remittance_service',
-  'other',
-]);
+// The Contributor Terms say payment is by bank transfer only.
+const PAYMENT_METHODS = new Set(['bank_transfer']);
 
 async function settingNumber(key: string, fallback: number): Promise<number> {
   const service = getServiceSupabase();
@@ -40,7 +34,7 @@ export async function GET(req: NextRequest) {
       .eq('journalist_id', writer.id)
       .order('requested_at', { ascending: false }),
     settingNumber('journalist_revenue_share_percent', 30),
-    settingNumber('writer_payment_minimum_gbp', 25),
+    settingNumber('writer_payment_minimum_gbp', 50),
     settingNumber('writer_payout_hold_days', 30),
   ]);
 
